@@ -7,11 +7,22 @@ export const maskScale = 5;
 export const alphabet = Object.keys(font.glyphs).join("");
 const paths: Record<string, string> = font.glyphs;
 
-export function labelPaths(text: string, x: number, y: number, u: number) {
+function escapeXml(text: string): string {
+  return text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+export function labelPaths(text: string, x: number, y: number, u: number): string {
   const left = x - (text.length * advance * u) / 2;
   const s = (advance * u) / font.advance;
-  const body = Array.from(text, (c, i) =>
-    c === " " ? "" : `<path transform="translate(${i * font.advance})" d="${paths[c]}"/>`,
-  ).join("");
-  return `<g transform="translate(${left} ${y + font.midpoint * s}) scale(${s} ${-s})"><title>${text}</title>${body}</g>`;
+  const body = Array.from(text, (c, i) => {
+    if (c === " ") return "";
+    const d = paths[c];
+    return d ? `<path transform="translate(${i * font.advance})" d="${d}"/>` : "";
+  }).join("");
+  return `<g transform="translate(${left} ${y + font.midpoint * s}) scale(${s} ${-s})"><title>${escapeXml(text)}</title>${body}</g>`;
 }

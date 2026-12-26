@@ -17,8 +17,9 @@ export type Grouping = {
 function specified(regions: Region[], lists: string[]) {
   const taken = new Set<number>();
   return lists.map(list => {
-    if (!/^[1-9]\d*(,[1-9]\d*)+$/.test(list))
+    if (!/^[1-9]\d*(,[1-9]\d*)+$/.test(list)) {
       throw new Error("Use --group id,id with at least two region IDs from this screenshot.");
+    }
     return list.split(",").map(token => {
       const id = Number(token);
       const region = regions[id - 1];
@@ -114,8 +115,8 @@ function labelPairs(links: Link[]) {
 function suggest(regions: Region[], gaps: Gap[]) {
   const links: Link[] = [];
   for (const { from, to, px, axis } of gaps) {
-    const a = regions[from - 1],
-      b = regions[to - 1];
+    const a = regions[from - 1];
+    const b = regions[to - 1];
     if (a && b && !divider(a) && !divider(b)) links.push({ a, b, px, axis });
   }
   const used = new Set<Region>();
@@ -151,29 +152,71 @@ function suggest(regions: Region[], gaps: Gap[]) {
         run.push(b);
         used.add(b);
         end.set(b, run);
-      } else end.set(b, pair(a, b));
+      } else {
+        end.set(b, pair(a, b));
+      }
     }
   }
   return result;
 }
 
-function proximityChecks(owners: Map<number, Group>, gaps: Gap[], regions: Region[]) {
-  const checks: Grouping["closerOutside"] = [];
-  for (const outside of gaps) {
-    const a = regions[outside.from - 1],
-      b = regions[outside.to - 1];
-    if (!a || !b || divider(a) || divider(b) || owners.get(a.id) === owners.get(b.id)) continue;
-    for (const member of [a.id, b.id]) {
-      const group = owners.get(member);
-      if (!group) continue;
-      const inside = group.inside.find(
-        g => g.axis === outside.axis && (member === a.id ? g.to === member : g.from === member),
-      );
-      if (inside && outside.px < inside.px) checks.push({ group: group.id, member, inside, outside });
+// Scan directly along each group's axis in both directions so a wide header spanning
+// multiple columns is still detected as a closer neighbor for every column below it.
+function nearestInDirection(
+  regions: Region[],
+  member: Region,
+  axis: Axis,
+  direction: "before" | "after",
+): { region: Region; px: number } | undefined {
+  const [start, end, near, far] =
+    axis === "x"
+      ? (["left", "right", "top", "bottom"] as const)
+      : (["top", "bottom", "left", "right"] as const);
+  let best: Region | undefined;
+  let bestPx = Infinity;
+  for (const candidate of regions) {
+    if (candidate.id === member.id) continue;
+    if (candidate[far] <= member[near] || candidate[near] >= member[far]) continue;
+    const distance =
+      direction === "before" ? member[start] - candidate[end] : candidate[start] - member[end];
+    if (distance < 0) continue;
+    if (distance < bestPx) {
+      bestPx = distance;
+      best = candidate;
+    }
+  }
+  return best ? { region: best, px: bestPx } : undefined;
+}
+
+function proximityChecks(groups: Group[], owners: Map<number, Group>, regions: Region[]) {
+  const bestByKey = new Map<string, Grouping["closerOutside"][number]>();
+  for (const group of groups) {
+    for (const inside of group.inside) {
+      for (const [memberId, direction] of [
+        [inside.from, "before"],
+        [inside.to, "after"],
+      ] as const) {
+        const member = regions[memberId - 1];
+        if (!member || divider(member)) continue;
+        const found = nearestInDirection(regions, member, inside.axis, direction);
+        if (!found) continue;
+        const { region: other, px } = found;
+        if (divider(other) || owners.get(other.id) === group) continue;
+        if (px >= inside.px) continue;
+        const outside: Gap =
+          direction === "before"
+            ? { axis: inside.axis, from: other.id, to: member.id, px }
+            : { axis: inside.axis, from: member.id, to: other.id, px };
+        const key = `${group.id}:${member.id}:${outside.axis}:${outside.from}:${outside.to}`;
+        const prev = bestByKey.get(key);
+        if (!prev || inside.px > prev.inside.px) {
+          bestByKey.set(key, { group: group.id, member: member.id, inside, outside });
+        }
+      }
     }
   }
   const difference = (check: Grouping["closerOutside"][number]) => check.inside.px - check.outside.px;
-  return checks.sort((a, b) => difference(b) - difference(a));
+  return [...bestByKey.values()].sort((a, b) => difference(b) - difference(a));
 }
 
 export function groupRegions(regions: Region[], gaps: Gap[], lists?: string[]): Grouping {
@@ -194,5 +237,5 @@ export function groupRegions(regions: Region[], gaps: Gap[], lists?: string[]): 
   const groupGaps = neighbors<number | string>(units).filter(
     g => typeof g.from === "string" || typeof g.to === "string",
   );
-  return { groups, groupGaps, closerOutside: proximityChecks(owners, gaps, regions) };
+  return { groups, groupGaps, closerOutside: proximityChecks(groups, owners, regions) };
 }

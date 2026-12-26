@@ -1,6 +1,17 @@
-import { divider, findGuides, type Guide } from "./guides";
-import { bounds, heightOf, widthOf, neighbors, type Box, type Region, type Gap } from "./geometry";
+import {
+  bounds,
+  centerXOf,
+  heightOf,
+  neighbors,
+  offsetBox,
+  widthOf,
+  type Box,
+  type Gap,
+  type Region,
+} from "./geometry";
 import { groupRegions, labelGaps, type Grouping } from "./groups";
+import { divider, findGuides, type Guide } from "./guides";
+import { colorReader, cropRgba, quantizeRgb, type ColorAt, type RgbaData } from "./pixels";
 import { findSurfaces, type Surface } from "./surfaces";
 
 export type Layout = Grouping & {
@@ -15,72 +26,125 @@ export type Layout = Grouping & {
 };
 
 // Weight the perimeter so a grid of large filled cards doesn't become the background.
-function background(view: DataView, width: number, height: number) {
-  const samples = new Map<number, number>();
-  let bg = 0,
-    peak = 0;
+// Bucket by 6-bit RGB so slight JPEG noise or subtle gradients aggregate instead of losing to a solid card,
+// while still returning the dominant exact RGB inside the winning bucket.
+function background(color: ColorAt, width: number, height: number) {
+  if (width <= 0 || height <= 0) return { red: 255, green: 255, blue: 255 };
+  const bucketWeight = new Map<number, number>();
+  const bucketExact = new Map<number, Map<number, number>>();
+  let bestBucket = 0;
+  let peakBucket = 0;
   const stride = Math.max(1, Math.floor(Math.sqrt((width * height) / 50000)));
   const shortSide = Math.min(width, height);
   const inset = Math.min(2, Math.floor((shortSide - 1) / 2));
   const marginWeight = 1 + shortSide / (8 * stride);
+
   for (let y = inset; y < height - inset; y += stride) {
     for (let x = inset; x < width - inset; x += stride) {
-      const color = view.getUint32(4 * (y * width + x)) >>> 8;
+      const rgb = color(y * width + x);
+      const bucket = quantizeRgb(rgb, 2);
       const margin = Math.min(x, width - 1 - x, y, height - 1 - y) <= inset + stride;
-      const count = (samples.get(color) ?? 0) + (margin ? marginWeight : 1);
-      samples.set(color, count);
-      if (count > peak) {
-        bg = color;
-        peak = count;
+      const weight = margin ? marginWeight : 1;
+      const nextWeight = (bucketWeight.get(bucket) ?? 0) + weight;
+      bucketWeight.set(bucket, nextWeight);
+      let exact = bucketExact.get(bucket);
+      if (!exact) {
+        exact = new Map();
+        bucketExact.set(bucket, exact);
       }
+      exact.set(rgb, (exact.get(rgb) ?? 0) + weight);
+      if (nextWeight > peakBucket) {
+        bestBucket = bucket;
+        peakBucket = nextWeight;
+      }
+    }
+  }
+  let bg = 0;
+  let peakExact = 0;
+  for (const [rgb, count] of bucketExact.get(bestBucket) ?? []) {
+    if (count > peakExact) {
+      bg = rgb;
+      peakExact = count;
     }
   }
   return { red: bg >> 16, green: (bg >> 8) & 255, blue: bg & 255 };
 }
 
-function foreground(data: Uint8Array | Uint8ClampedArray, width: number, height: number) {
-  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
-  const { red, green, blue } = background(view, width, height);
-  const contrast = new Uint8Array(width * height);
-  const ink = new Uint8Array(contrast.length);
-  for (let i = 0; i < contrast.length; i++) {
+function foreground(data: RgbaData, width: number, height: number): Uint8Array {
+  const size = width * height;
+  const ink = new Uint8Array(size);
+  if (size === 0) return ink;
+  const color = colorReader(data);
+  const { red, green, blue } = background(color, width, height);
+  const contrast = new Uint8Array(size);
+  for (let i = 0; i < size; i++) {
+    const base = i * 4;
     contrast[i] = Math.max(
-      Math.abs(view.getUint8(i * 4) - red),
-      Math.abs(view.getUint8(i * 4 + 1) - green),
-      Math.abs(view.getUint8(i * 4 + 2) - blue),
+      Math.abs((data[base] ?? 0) - red),
+      Math.abs((data[base + 1] ?? 0) - green),
+      Math.abs((data[base + 2] ?? 0) - blue),
     );
   }
-  // Follow thin outlines through antialiased corners. A single border can pass
-  // above and below the normal foreground threshold as it rounds a corner.
-  for (let i = 0; i < contrast.length; i++) {
-    const delta = contrast[i] ?? 0;
-    if (delta >= 64) ink[i] = 1;
-    if (
-      delta >= 20 &&
-      delta < 128 &&
-      i >= width &&
-      i + width < contrast.length &&
-      i % width > 0 &&
-      i % width < width - 1
-    ) {
-      const a = contrast[i - 1] ?? 0,
-        b = contrast[i + 1] ?? 0,
-        c = contrast[i - width] ?? 0,
-        d = contrast[i + width] ?? 0;
-      if (Math.min(a, b, c, d) < 8 && Math.max(a, b, c, d) < 128) ink[i] = 2;
+  // Follow thin outlines through antialiased corners and full-bleed rules.
+  // A single border can pass above and below the normal foreground threshold as it rounds a corner.
+  for (let y = 0; y < height; y++) {
+    const row = y * width;
+    for (let x = 0; x < width; x++) {
+      const i = row + x;
+      const delta = contrast[i] ?? 0;
+      if (delta >= 64) ink[i] = 1;
+      if (delta >= 20 && delta < 128) {
+        let minNeighbor = 255;
+        let maxNeighbor = 0;
+        let neighborCount = 0;
+        if (x > 0) {
+          const v = contrast[i - 1] ?? 0;
+          if (v < minNeighbor) minNeighbor = v;
+          if (v > maxNeighbor) maxNeighbor = v;
+          neighborCount++;
+        }
+        if (x + 1 < width) {
+          const v = contrast[i + 1] ?? 0;
+          if (v < minNeighbor) minNeighbor = v;
+          if (v > maxNeighbor) maxNeighbor = v;
+          neighborCount++;
+        }
+        if (y > 0) {
+          const v = contrast[i - width] ?? 0;
+          if (v < minNeighbor) minNeighbor = v;
+          if (v > maxNeighbor) maxNeighbor = v;
+          neighborCount++;
+        }
+        if (y + 1 < height) {
+          const v = contrast[i + width] ?? 0;
+          if (v < minNeighbor) minNeighbor = v;
+          if (v > maxNeighbor) maxNeighbor = v;
+          neighborCount++;
+        }
+        if (neighborCount > 0 && minNeighbor < 8 && maxNeighbor < 128) ink[i] = 2;
+      }
     }
   }
-  const adjacent = [-width - 1, -width, -width + 1, -1, 1, width - 1, width, width + 1];
   for (let i = 0; i < ink.length; i++) {
     if (ink[i] !== 2) continue;
     const component = [i];
     ink[i] = 0;
-    for (const p of component) {
-      for (const offset of adjacent) {
-        const next = p + offset;
-        if (ink[next] !== 2) continue;
-        ink[next] = 0;
-        component.push(next);
+    for (let idx = 0; idx < component.length; idx++) {
+      const p = component[idx]!;
+      const px = p % width;
+      const py = (p - px) / width;
+      const yMin = py > 0 ? py - 1 : 0;
+      const yMax = py + 1 < height ? py + 1 : height - 1;
+      const xMin = px > 0 ? px - 1 : 0;
+      const xMax = px + 1 < width ? px + 1 : width - 1;
+      for (let ny = yMin; ny <= yMax; ny++) {
+        const nrow = ny * width;
+        for (let nx = xMin; nx <= xMax; nx++) {
+          const next = nrow + nx;
+          if (ink[next] !== 2) continue;
+          ink[next] = 0;
+          component.push(next);
+        }
       }
     }
     for (const p of component) {
@@ -91,7 +155,7 @@ function foreground(data: Uint8Array | Uint8ClampedArray, width: number, height:
 }
 
 // Split at empty rows, then at column gutters. A tall illustration can span many text rows.
-function segment(mask: Uint8Array, width: number, height: number) {
+function segment(mask: Uint8Array, width: number, height: number): Region[] {
   const boxes: Box[] = [];
   const controls = new Set<Box>();
   function isControl(box: Box) {
@@ -111,8 +175,9 @@ function segment(mask: Uint8Array, width: number, height: number) {
       straight(box.left, box.bottom - 1, 1, widthOf(box)) &&
       straight(box.left, box.top, width, heightOf(box)) &&
       straight(box.right - 1, box.top, width, heightOf(box))
-    )
+    ) {
       return true;
+    }
     let holes = 0;
     const limit = widthOf(box) * heightOf(box) * 0.16;
     for (let y = box.top; y < box.bottom; y++) {
@@ -138,8 +203,8 @@ function segment(mask: Uint8Array, width: number, height: number) {
     const parts: Box[] = [];
     let run: Box | undefined;
     for (let x = left; x < right; x++) {
-      let first = top,
-        last = bottom;
+      let first = top;
+      let last = bottom;
       while (first < bottom && mask[first * width + x] !== 1) first++;
       if (first === bottom) {
         run = undefined;
@@ -171,6 +236,7 @@ function segment(mask: Uint8Array, width: number, height: number) {
     }
     for (const box of groups) {
       if (heightOf(box) === 1 && (box.top === 0 || box.bottom === height)) continue;
+      if (widthOf(box) === 1 && (box.left === 0 || box.right === width)) continue;
       if (widthOf(box) * heightOf(box) < 20) continue;
       if (groups.length > 1 && heightOf(box) > 2) {
         rows(box.left, box.top, box.right, box.bottom);
@@ -184,91 +250,99 @@ function segment(mask: Uint8Array, width: number, height: number) {
   return groupLines(boxes, controls);
 }
 
+type LineAlignment = "left" | "right" | "center";
+type LineBlock = { lines: Box[]; alignment?: LineAlignment };
+
+function lineAlignmentMatches(prev: Box, box: Box, tol: number, fixed?: LineAlignment): LineAlignment | undefined {
+  const left = Math.abs(box.left - prev.left) <= tol;
+  const right = Math.abs(box.right - prev.right) <= tol;
+  const center = Math.abs(centerXOf(box) - centerXOf(prev)) <= tol;
+  if (fixed) {
+    if (fixed === "left") return left ? "left" : undefined;
+    if (fixed === "right") return right ? "right" : undefined;
+    return center ? "center" : undefined;
+  }
+  // Prefer left > right > center when a two-line block starts with equal-width lines.
+  if (left && !right) return "left";
+  if (right && !left) return "right";
+  if (left && right) return undefined; // Defer locking alignment until line widths differ.
+  return center ? "center" : undefined;
+}
+
 function groupLines(boxes: Box[], controls: Set<Box>): Region[] {
-  const blocks: Box[][] = [];
+  const blocks: LineBlock[] = [];
   const rules = boxes.filter(divider);
   for (const box of boxes) {
-    const match =
-      !controls.has(box) &&
-      blocks.findLast(lines => {
-        const prev = lines.at(-1);
-        if (!prev || controls.has(prev) || prev.bottom > box.top) return false;
+    let matched: LineBlock | undefined;
+    let nextAlignment: LineAlignment | undefined;
+    if (!controls.has(box)) {
+      for (let i = blocks.length - 1; i >= 0; i--) {
+        const block = blocks[i]!;
+        const prev = block.lines.at(-1);
+        if (!prev || controls.has(prev) || prev.bottom > box.top) continue;
         const h = Math.max(heightOf(box), heightOf(prev));
-        return (
-          Math.min(heightOf(box), heightOf(prev)) >= h * 0.65 &&
-          Math.min(widthOf(box), widthOf(prev)) > h * 1.2 &&
-          Math.abs(box.left - prev.left) <= Math.max(3, h * 0.15) &&
-          box.top - prev.bottom <= h * 0.85 &&
-          !rules.some(
-            rule =>
-              rule.top >= prev.bottom &&
-              rule.bottom <= box.top &&
-              rule.left < Math.min(prev.right, box.right) &&
-              rule.right > Math.max(prev.left, box.left),
-          )
+        if (Math.min(heightOf(box), heightOf(prev)) < h * 0.65) continue;
+        // Require the previous line to be wider than a single character, while permitting
+        // a short trailing word (orphan) on the final line of a paragraph.
+        if (widthOf(prev) <= h * 1.2 || widthOf(box) < h * 0.4) continue;
+        if (box.top - prev.bottom > h * 0.85) continue;
+        const tol = Math.max(3, h * 0.15);
+        const left = Math.abs(box.left - prev.left) <= tol;
+        const right = Math.abs(box.right - prev.right) <= tol;
+        const center = Math.abs(centerXOf(box) - centerXOf(prev)) <= tol;
+        const aligns = block.alignment
+          ? lineAlignmentMatches(prev, box, tol, block.alignment) !== undefined
+          : left || right || center;
+        if (!aligns) continue;
+        const blocked = rules.some(
+          rule =>
+            rule.top >= prev.bottom &&
+            rule.bottom <= box.top &&
+            rule.left < Math.min(prev.right, box.right) &&
+            rule.right > Math.max(prev.left, box.left),
         );
-      });
-    if (match) match.push(box);
-    else blocks.push([box]);
+        if (blocked) continue;
+        matched = block;
+        nextAlignment = block.alignment ?? lineAlignmentMatches(prev, box, tol);
+        break;
+      }
+    }
+    if (matched) {
+      matched.lines.push(box);
+      if (nextAlignment) matched.alignment = nextAlignment;
+    } else {
+      blocks.push({ lines: [box] });
+    }
   }
-  return blocks.map((lines, index) => ({
+  return blocks.map(({ lines }, index) => ({
     id: index + 1,
     ...bounds(lines),
     ...(lines.length > 1 ? { lines } : {}),
   }));
 }
 
-function cropRgba(
-  data: Uint8Array | Uint8ClampedArray,
-  width: number,
-  height: number,
-  { left, top, right, bottom }: Box,
-) {
-  if (
-    ![left, top, right, bottom].every(Number.isInteger) ||
-    left < 0 ||
-    top < 0 ||
-    right > width ||
-    bottom > height ||
-    left >= right ||
-    top >= bottom
-  ) {
-    throw new RangeError("Focus must be a non-empty rectangle with integer bounds inside the screenshot.");
-  }
-  const stride = (right - left) * 4;
-  const pixels = new Uint8Array(stride * (bottom - top));
-  for (let y = top; y < bottom; y++) {
-    const start = (y * width + left) * 4;
-    pixels.set(data.subarray(start, start + stride), (y - top) * stride);
-  }
-  return pixels;
-}
+export type AnalyzeOptions = { lossy?: boolean };
 
 export function analyze(
-  data: Uint8Array | Uint8ClampedArray,
+  data: RgbaData,
   width: number,
   height: number,
   groups?: string[],
   focus?: Box,
+  options?: AnalyzeOptions,
 ): Layout {
   const pixels = focus ? cropRgba(data, width, height, focus) : data;
   const scanWidth = focus ? widthOf(focus) : width;
   const scanHeight = focus ? heightOf(focus) : height;
-  const regions = segment(foreground(pixels, scanWidth, scanHeight), scanWidth, scanHeight);
-  const boxes = findSurfaces(pixels, scanWidth, scanHeight, regions);
-  if (focus) {
-    const restoreCoordinates = (box: Box) => {
-      box.left += focus.left;
-      box.right += focus.left;
-      box.top += focus.top;
-      box.bottom += focus.top;
-    };
-    for (const region of regions) {
-      restoreCoordinates(region);
-      region.lines?.forEach(restoreCoordinates);
-    }
-    boxes.forEach(restoreCoordinates);
-  }
+  const localRegions = segment(foreground(pixels, scanWidth, scanHeight), scanWidth, scanHeight);
+  const localBoxes = findSurfaces(pixels, scanWidth, scanHeight, localRegions, Boolean(options?.lossy));
+  const regions: Region[] = focus
+    ? localRegions.map(region => ({
+        ...offsetBox(region, focus.left, focus.top),
+        ...(region.lines ? { lines: region.lines.map(line => offsetBox(line, focus.left, focus.top)) } : {}),
+      }))
+    : localRegions;
+  const boxes: Surface[] = focus ? localBoxes.map(box => offsetBox(box, focus.left, focus.top)) : localBoxes;
   const gaps = neighbors(regions);
   return {
     width,

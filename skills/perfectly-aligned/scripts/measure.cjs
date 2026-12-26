@@ -1403,100 +1403,39 @@ var import_promises2 = require("node:fs/promises"), import_pngjs = __toESM(requi
 
 // src/command.ts
 var import_promises = require("node:fs/promises"), import_node_os = require("node:os"), import_node_path = require("node:path"), import_node_util = require("node:util");
-
-// src/guides.ts
-var edges = { x: ["left", "right", "centerX"], y: ["top", "bottom", "centerY"] }, alignmentTolerance = 4;
-function coordinate(box, edge) {
-  if (edge === "centerX")
-    return (box.left + box.right) / 2;
-  if (edge === "centerY")
-    return (box.top + box.bottom) / 2;
-  return box[edge];
-}
-function divider(box) {
-  let w = box.right - box.left, h = box.bottom - box.top;
-  return Math.min(w, h) <= 2 && Math.max(w, h) >= 24;
-}
-function findGuides(regions) {
-  let guides = [];
-  for (let axis of ["x", "y"])
-    for (let edge of edges[axis]) {
-      let ordered = regions.map((box) => ({ box, pos: coordinate(box, edge) })).sort((a, b) => a.pos - b.pos);
-      for (let i = 0;i < ordered.length; ) {
-        let first = ordered[i];
-        if (!first)
-          break;
-        let end = i + 1;
-        while ((ordered[end]?.pos ?? 1 / 0) - first.pos <= 4)
-          end++;
-        let group = ordered.slice(i, end);
-        i = end;
-        let rule = group.find((item) => divider(item.box));
-        if (group.length < 2 && (!rule || edge.startsWith("center")))
-          continue;
-        let at = (rule ?? group[Math.floor((group.length - 1) / 2)] ?? first).pos;
-        guides.push({
-          axis,
-          edge,
-          at,
-          source: rule ? "divider" : "shared",
-          members: group.map(({ box, pos }) => ({ id: box.id, offset: pos - at }))
-        });
-      }
-    }
-  return guides.sort((a, b) => b.members.length - a.members.length);
-}
-function nearest(layout, point, axis, radius, boxesOnly) {
-  let n = point[axis], nearby = (box) => axis === "x" ? point.y >= box.top - radius && point.y <= box.bottom + radius : point.x >= box.left - radius && point.x <= box.right + radius, best, score = 1 / 0;
-  function consider(snap, bonus) {
-    let distance = Math.abs(n - snap.at);
-    if (distance > radius || distance - bonus >= score)
-      return;
-    score = distance - bonus, best = snap;
-  }
-  for (let guide of boxesOnly ? [] : layout.guides) {
-    if (guide.axis !== axis || Math.abs(n - guide.at) > radius)
-      continue;
-    let local = guide.members.find((m) => {
-      let r = layout.regions[m.id - 1];
-      return r && nearby(r);
-    });
-    consider({
-      at: guide.at,
-      edge: guide.edge,
-      count: guide.members.length,
-      source: guide.source,
-      offset: local?.offset ?? 0
-    }, guide.edge.startsWith("center") ? 0 : Math.min(4, radius));
-  }
-  for (let region of boxesOnly ? layout.boxes : layout.regions) {
-    if (!nearby(region))
-      continue;
-    for (let box of [region, ..."lines" in region ? region.lines ?? [] : []]) {
-      if (!nearby(box))
-        continue;
-      for (let edge of edges[axis]) {
-        let center = edge.startsWith("center"), at = coordinate(box, edge);
-        consider({ at, edge, source: center ? "center" : "edge", count: 1, offset: 0 }, center ? -1 : 0);
-      }
-    }
-  }
-  return best;
-}
-function snapPoint(layout, point, radius = 8, boxesOnly = !1) {
-  let snapX = nearest(layout, point, "x", radius, boxesOnly), snapY = nearest(layout, point, "y", radius, boxesOnly);
-  return { x: snapX?.at ?? point.x, y: snapY?.at ?? point.y, snapX, snapY };
-}
+// package.json
+var version = "0.5.0";
 
 // src/geometry.ts
-var widthOf = (box) => box.right - box.left, heightOf = (box) => box.bottom - box.top;
-function bounds(boxes) {
+var widthOf = (box) => box.right - box.left, heightOf = (box) => box.bottom - box.top, areaOf = (box) => widthOf(box) * heightOf(box), centerXOf = (box) => (box.left + box.right) / 2, centerYOf = (box) => (box.top + box.bottom) / 2, boxKey = ({ left, top, right, bottom }) => `${left},${top},${right},${bottom}`;
+function offsetBox(box, dx, dy) {
   return {
-    left: Math.min(...boxes.map((b) => b.left)),
-    top: Math.min(...boxes.map((b) => b.top)),
-    right: Math.max(...boxes.map((b) => b.right)),
-    bottom: Math.max(...boxes.map((b) => b.bottom))
+    ...box,
+    left: box.left + dx,
+    right: box.right + dx,
+    top: box.top + dy,
+    bottom: box.bottom + dy
   };
+}
+function containsBox(outer, inner, tolerance = 0) {
+  return outer.left <= inner.left + tolerance && outer.top <= inner.top + tolerance && outer.right >= inner.right - tolerance && outer.bottom >= inner.bottom - tolerance;
+}
+function strictlyEncloses(outer, inner) {
+  return containsBox(outer, inner) && areaOf(outer) > areaOf(inner);
+}
+function bounds(boxes) {
+  let left = 1 / 0, top = 1 / 0, right = -1 / 0, bottom = -1 / 0;
+  for (let b of boxes) {
+    if (b.left < left)
+      left = b.left;
+    if (b.top < top)
+      top = b.top;
+    if (b.right > right)
+      right = b.right;
+    if (b.bottom > bottom)
+      bottom = b.bottom;
+  }
+  return { left, top, right, bottom };
 }
 function neighbors(regions) {
   let result = [];
@@ -1514,6 +1453,182 @@ function neighbors(regions) {
         result.push({ axis, from: a.id, to: next.id, px: best });
     }
   return result;
+}
+
+// src/guides.ts
+var edges = { x: ["left", "right", "centerX"], y: ["top", "bottom", "centerY"] }, alignmentTolerance = 4;
+function coordinate(box, edge) {
+  if (edge === "centerX")
+    return centerXOf(box);
+  if (edge === "centerY")
+    return centerYOf(box);
+  return box[edge];
+}
+function divider(box) {
+  let w = widthOf(box), h = heightOf(box);
+  return Math.min(w, h) <= 2 && Math.max(w, h) >= 24;
+}
+function clusterComponent(component, edge, axis) {
+  let out = [], allowSingletonRule = !edge.startsWith("center"), remaining = component;
+  while (remaining.length > 0) {
+    let bestStart = 0, bestEnd = 1, bestCount = 0, bestHasRule = !1, bestDev = 1 / 0, bestAt = 1 / 0, bestRulePos = 0, end = 0;
+    for (let start = 0;start < remaining.length; start++) {
+      let firstPos = remaining[start].pos;
+      if (end < start + 1)
+        end = start + 1;
+      while (end < remaining.length && remaining[end].pos - firstPos <= alignmentTolerance)
+        end++;
+      let count = end - start, rulePos;
+      for (let k = start;k < end; k++)
+        if (remaining[k].isRule) {
+          rulePos = remaining[k].pos;
+          break;
+        }
+      let hasRule = rulePos !== void 0, at = rulePos !== void 0 ? rulePos : remaining[start + Math.floor((count - 1) / 2)].pos, dev = 0;
+      for (let k = start;k < end; k++)
+        dev += Math.abs(remaining[k].pos - at);
+      if (count > bestCount || count === bestCount && hasRule !== bestHasRule && hasRule || count === bestCount && hasRule === bestHasRule && dev < bestDev || count === bestCount && hasRule === bestHasRule && dev === bestDev && at < bestAt)
+        bestStart = start, bestEnd = end, bestCount = count, bestHasRule = hasRule, bestDev = dev, bestAt = at, bestRulePos = at;
+      if (end === remaining.length)
+        break;
+    }
+    if (bestCount < 2 && (!bestHasRule || !allowSingletonRule))
+      break;
+    let at = bestRulePos, members = [];
+    for (let k = bestStart;k < bestEnd; k++) {
+      let item = remaining[k];
+      members.push({ id: item.box.id, offset: item.pos - at });
+    }
+    out.push({
+      axis,
+      edge,
+      at,
+      source: bestHasRule ? "divider" : "shared",
+      members
+    }), remaining = [...remaining.slice(0, bestStart), ...remaining.slice(bestEnd)];
+  }
+  return out;
+}
+function findGuides(regions) {
+  let guides = [];
+  for (let axis of ["x", "y"])
+    for (let edge of edges[axis]) {
+      let ordered = regions.map((box) => ({ box, pos: coordinate(box, edge), isRule: divider(box) })).sort((a, b) => a.pos - b.pos);
+      for (let i = 0;i < ordered.length; ) {
+        let end = i + 1;
+        while (end < ordered.length && ordered[end].pos - ordered[end - 1].pos <= alignmentTolerance)
+          end++;
+        let component = ordered.slice(i, end);
+        if (i = end, component[component.length - 1].pos - component[0].pos <= alignmentTolerance) {
+          let rule = component.find((item) => item.isRule);
+          if (component.length < 2 && (!rule || edge.startsWith("center")))
+            continue;
+          let at = (rule ?? component[Math.floor((component.length - 1) / 2)]).pos;
+          guides.push({
+            axis,
+            edge,
+            at,
+            source: rule ? "divider" : "shared",
+            members: component.map(({ box, pos }) => ({ id: box.id, offset: pos - at }))
+          });
+        } else
+          guides.push(...clusterComponent(component, edge, axis));
+      }
+    }
+  return guides.sort((a, b) => b.members.length - a.members.length);
+}
+var boxGuideCache = /* @__PURE__ */ new WeakMap;
+function cachedBoxGuides(layout) {
+  let cached = boxGuideCache.get(layout);
+  if (!cached)
+    cached = {
+      guides: findGuides(layout.boxes),
+      byId: new Map(layout.boxes.map((box) => [box.id, box]))
+    }, boxGuideCache.set(layout, cached);
+  return cached;
+}
+function crossDistance(box, point, axis) {
+  if (axis === "x") {
+    if (point.y < box.top)
+      return box.top - point.y;
+    if (point.y > box.bottom)
+      return point.y - box.bottom;
+    return 0;
+  }
+  if (point.x < box.left)
+    return box.left - point.x;
+  if (point.x > box.right)
+    return point.x - box.right;
+  return 0;
+}
+function nearest(layout, point, axis, radius, boxesOnly) {
+  let n = point[axis], nearby = (box) => crossDistance(box, point, axis) <= radius, best, score = 1 / 0;
+  function consider(snap, bonus) {
+    let distance = Math.abs(n - snap.at);
+    if (distance > radius || distance - bonus >= score)
+      return;
+    score = distance - bonus, best = snap;
+  }
+  if (boxesOnly) {
+    let { guides, byId } = cachedBoxGuides(layout);
+    for (let guide of guides) {
+      if (guide.axis !== axis || Math.abs(n - guide.at) > radius)
+        continue;
+      let closestMember;
+      for (let member of guide.members) {
+        let box = byId.get(member.id);
+        if (!box || !nearby(box))
+          continue;
+        let dist = crossDistance(box, point, axis);
+        if (!closestMember || dist < closestMember.dist)
+          closestMember = { offset: member.offset, dist };
+      }
+      consider({
+        at: guide.at,
+        edge: guide.edge,
+        count: guide.members.length,
+        source: guide.source,
+        offset: closestMember?.offset ?? 0
+      }, guide.edge.startsWith("center") ? 0 : Math.min(alignmentTolerance, radius));
+    }
+  } else
+    for (let guide of layout.guides) {
+      if (guide.axis !== axis || Math.abs(n - guide.at) > radius)
+        continue;
+      let closestMember;
+      for (let member of guide.members) {
+        let box = layout.regions[member.id - 1];
+        if (!box || !nearby(box))
+          continue;
+        let dist = crossDistance(box, point, axis);
+        if (!closestMember || dist < closestMember.dist)
+          closestMember = { offset: member.offset, dist };
+      }
+      consider({
+        at: guide.at,
+        edge: guide.edge,
+        count: guide.members.length,
+        source: guide.source,
+        offset: closestMember?.offset ?? 0
+      }, guide.edge.startsWith("center") ? 0 : Math.min(alignmentTolerance, radius));
+    }
+  for (let region of boxesOnly ? layout.boxes : layout.regions) {
+    if (!nearby(region))
+      continue;
+    for (let box of [region, ..."lines" in region ? region.lines ?? [] : []]) {
+      if (!nearby(box))
+        continue;
+      for (let edge of edges[axis]) {
+        let center = edge.startsWith("center"), at = coordinate(box, edge);
+        consider({ at, edge, source: center ? "center" : "edge", count: 1, offset: 0 }, center ? -1 : 0);
+      }
+    }
+  }
+  return best;
+}
+function snapPoint(layout, point, radius = 8, boxesOnly = !1) {
+  let snapX = nearest(layout, point, "x", radius, boxesOnly), snapY = nearest(layout, point, "y", radius, boxesOnly);
+  return { x: snapX?.at ?? point.x, y: snapY?.at ?? point.y, snapX, snapY };
 }
 
 // src/groups.ts
@@ -1604,23 +1719,46 @@ function suggest(regions, gaps) {
   }
   return result;
 }
-function proximityChecks(owners, gaps, regions) {
-  let checks = [];
-  for (let outside of gaps) {
-    let a = regions[outside.from - 1], b = regions[outside.to - 1];
-    if (!a || !b || divider(a) || divider(b) || owners.get(a.id) === owners.get(b.id))
+function nearestInDirection(regions, member, axis, direction) {
+  let [start, end, near, far] = axis === "x" ? ["left", "right", "top", "bottom"] : ["top", "bottom", "left", "right"], best, bestPx = 1 / 0;
+  for (let candidate of regions) {
+    if (candidate.id === member.id)
       continue;
-    for (let member of [a.id, b.id]) {
-      let group = owners.get(member);
-      if (!group)
-        continue;
-      let inside = group.inside.find((g) => g.axis === outside.axis && (member === a.id ? g.to === member : g.from === member));
-      if (inside && outside.px < inside.px)
-        checks.push({ group: group.id, member, inside, outside });
-    }
+    if (candidate[far] <= member[near] || candidate[near] >= member[far])
+      continue;
+    let distance = direction === "before" ? member[start] - candidate[end] : candidate[start] - member[end];
+    if (distance < 0)
+      continue;
+    if (distance < bestPx)
+      bestPx = distance, best = candidate;
   }
+  return best ? { region: best, px: bestPx } : void 0;
+}
+function proximityChecks(groups, owners, regions) {
+  let bestByKey = /* @__PURE__ */ new Map;
+  for (let group of groups)
+    for (let inside of group.inside)
+      for (let [memberId, direction] of [
+        [inside.from, "before"],
+        [inside.to, "after"]
+      ]) {
+        let member = regions[memberId - 1];
+        if (!member || divider(member))
+          continue;
+        let found = nearestInDirection(regions, member, inside.axis, direction);
+        if (!found)
+          continue;
+        let { region: other, px } = found;
+        if (divider(other) || owners.get(other.id) === group)
+          continue;
+        if (px >= inside.px)
+          continue;
+        let outside = direction === "before" ? { axis: inside.axis, from: other.id, to: member.id, px } : { axis: inside.axis, from: member.id, to: other.id, px }, key = `${group.id}:${member.id}:${outside.axis}:${outside.from}:${outside.to}`, prev = bestByKey.get(key);
+        if (!prev || inside.px > prev.inside.px)
+          bestByKey.set(key, { group: group.id, member: member.id, inside, outside });
+      }
   let difference = (check) => check.inside.px - check.outside.px;
-  return checks.sort((a, b) => difference(b) - difference(a));
+  return [...bestByKey.values()].sort((a, b) => difference(b) - difference(a));
 }
 function groupRegions(regions, gaps, lists) {
   let runs = lists ? specified(regions, lists) : suggest(regions, gaps);
@@ -1640,37 +1778,67 @@ function groupRegions(regions, gaps, lists) {
     for (let id of group.members)
       owners.set(id, group);
   let units = [...groups, ...regions.filter((r) => !owners.has(r.id))], groupGaps = neighbors(units).filter((g) => typeof g.from === "string" || typeof g.to === "string");
-  return { groups, groupGaps, closerOutside: proximityChecks(owners, gaps, regions) };
+  return { groups, groupGaps, closerOutside: proximityChecks(groups, owners, regions) };
 }
 
-// src/surfaces.ts
-function difference(a, b) {
+// src/pixels.ts
+function colorReader(data) {
+  let view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  return (index) => view.getUint32(index * 4) >>> 8;
+}
+function channelDiff(a, b) {
   return Math.max(Math.abs((a >> 16) - (b >> 16)), Math.abs((a >> 8 & 255) - (b >> 8 & 255)), Math.abs((a & 255) - (b & 255)));
 }
-function uniform(colors, fraction, tolerance) {
-  return colors.some((c) => colors.filter((o) => difference(o, c) < tolerance).length >= colors.length * fraction);
+function quantizeRgb(color, shift = 2) {
+  let r = color >> 16 >> shift, g = (color >> 8 & 255) >> shift, b = (color & 255) >> shift;
+  return r << 16 | g << 8 | b;
 }
-var directions = Array.from({ length: 32 }, (_, i) => {
-  let angle = i * 2 * Math.PI / 32;
+function flattenAlpha(data) {
+  for (let i = 0;i < data.length; i += 4) {
+    let alpha = data[i + 3] ?? 255;
+    if (alpha === 255)
+      continue;
+    for (let j = i;j < i + 3; j++)
+      data[j] = Math.round(255 + ((data[j] ?? 0) - 255) * alpha / 255);
+    data[i + 3] = 255;
+  }
+}
+function cropRgba(data, width, height, { left, top, right, bottom }) {
+  if (![left, top, right, bottom].every(Number.isInteger) || left < 0 || top < 0 || right > width || bottom > height || left >= right || top >= bottom)
+    throw RangeError("Focus must be a non-empty rectangle with integer bounds inside the screenshot.");
+  let stride = (right - left) * 4, pixels = new Uint8Array(stride * (bottom - top));
+  for (let y = top;y < bottom; y++) {
+    let start = (y * width + left) * 4;
+    pixels.set(data.subarray(start, start + stride), (y - top) * stride);
+  }
+  return pixels;
+}
+
+// src/surfaces/disk.ts
+var RADIAL_SAMPLES = 32, MIN_RAW_DIAMETER = 9, MIN_DIAMETER = 12, LARGE_DIAMETER = 40, MIN_ROOM = 5, MAX_ASPECT_FRACTION = 0.05, MAX_DENSITY = 0.94, SMALL_MIN_DENSITY = 0.6, LARGE_MIN_DENSITY = 0.5, MIN_RIM_CONTRAST = 5, MIN_EDGE_CONTRAST = 6, MAX_RIM_DEPTH = 6, RIM_COLOR_TOLERANCE = 6, DIRECTIONS = Array.from({ length: RADIAL_SAMPLES }, (_, i) => {
+  let angle = i * 2 * Math.PI / RADIAL_SAMPLES;
   return { x: Math.cos(angle), y: Math.sin(angle) };
 });
-function restoreDiameter(b, diameter, color, fill, x, y, width) {
-  let horizontal = widthOf(b) < diameter, first = horizontal ? y * width + b.left + 1 : (b.top + 1) * width + x, last = horizontal ? y * width + b.right - 2 : (b.bottom - 2) * width + x, hideStart = color(first) !== fill;
-  if (hideStart === (color(last) !== fill))
-    return;
+function uniformColors(colors, fraction, tolerance) {
+  return colors.some((c) => colors.filter((o) => channelDiff(o, c) < tolerance).length >= colors.length * fraction);
+}
+function restoreDiameter(box, diameter, color, fill, cx, cy, width, tolerance) {
+  let horizontal = widthOf(box) < diameter, first = horizontal ? cy * width + box.left + 1 : (box.top + 1) * width + cx, last = horizontal ? cy * width + box.right - 2 : (box.bottom - 2) * width + cx, hideStart = channelDiff(color(first), fill) > tolerance;
+  if (hideStart === channelDiff(color(last), fill) > tolerance)
+    return box;
   let [start, end] = horizontal ? ["left", "right"] : ["top", "bottom"];
-  if (hideStart)
-    b[start] = b[end] - diameter;
-  else
-    b[end] = b[start] + diameter;
+  return hideStart ? { ...box, [start]: box[end] - diameter } : { ...box, [end]: box[start] + diameter };
 }
 function rimWidth(sample, stroke, radius, room) {
-  let growth = 0, best = directions.length / 4;
-  for (let depth = 1;depth <= Math.min(6, room - 3); depth++) {
+  let growth = 0, best = DIRECTIONS.length / 4;
+  for (let depth = 1;depth <= Math.min(MAX_RIM_DEPTH, room - 3); depth++) {
     let matches = 0;
-    for (let dir of directions) {
-      let inside = sample(dir, depth - 0.75), outside = sample(dir, depth + 0.75), contrast = difference(stroke, outside);
-      if (contrast >= 5 && difference(inside, stroke) < contrast * 0.3 && difference(outside, sample(dir, depth + 1.6)) < contrast * 0.35)
+    for (let dir of DIRECTIONS) {
+      let inside = sample(dir, depth - 0.75), outside = sample(dir, depth + 0.75), farther = sample(dir, depth + 1.6);
+      if (inside === void 0 || outside === void 0 || farther === void 0)
+        continue;
+      let contrast = channelDiff(stroke, outside);
+      if (contrast >= MIN_RIM_CONTRAST && channelDiff(inside, stroke) < contrast * 0.3 && channelDiff(outside, farther) < contrast * 0.35)
         matches++;
     }
     if (matches > best)
@@ -1678,97 +1846,103 @@ function rimWidth(sample, stroke, radius, room) {
   }
   return growth > radius / 3 ? 0 : growth;
 }
-function disk(box, pixels, fill, color, width, height) {
+function detectDisk(box, pixels, fill, color, width, height, tolerance = 0) {
   let w = widthOf(box), h = heightOf(box), min = Math.min(w, h), density = pixels / (w * h);
-  if (min < 9 || Math.abs(w - h) > Math.max(3, Math.max(w, h) * 0.05) || density < (min >= 40 ? 0.5 : 0.6) || density > 0.94)
+  if (min < MIN_RAW_DIAMETER || Math.abs(w - h) > Math.max(3, Math.max(w, h) * MAX_ASPECT_FRACTION) || density < (min >= LARGE_DIAMETER ? LARGE_MIN_DENSITY : SMALL_MIN_DENSITY) || density > MAX_DENSITY)
     return;
   let room = (b) => Math.min(b.left, b.top, width - b.right, height - b.bottom);
-  if (room(box) < 5)
+  if (room(box) < MIN_ROOM)
     return;
-  let x = Math.floor((box.left + box.right) / 2), y = Math.floor((box.top + box.bottom) / 2), fringe = (p, step) => difference(color(p), fill) < difference(color(p), color(p + step)) ? 1 : 0, b = {
-    left: box.left - fringe(y * width + box.left - 1, -1),
-    right: box.right + fringe(y * width + box.right, 1),
-    top: box.top - fringe((box.top - 1) * width + x, -width),
-    bottom: box.bottom + fringe(box.bottom * width + x, width)
-  }, diameter = Math.max(widthOf(b), heightOf(b)), missing = Math.abs(widthOf(b) - heightOf(b));
-  if (diameter < 12 || missing > Math.max(2, diameter * 0.05) || missing + 3 > room(b))
+  let cx = Math.floor((box.left + box.right) / 2), cy = Math.floor((box.top + box.bottom) / 2), fringe = (p, step) => channelDiff(color(p), fill) < channelDiff(color(p), color(p + step)) ? 1 : 0, candidate = {
+    left: box.left - fringe(cy * width + box.left - 1, -1),
+    right: box.right + fringe(cy * width + box.right, 1),
+    top: box.top - fringe((box.top - 1) * width + cx, -width),
+    bottom: box.bottom + fringe(box.bottom * width + cx, width)
+  }, diameter = Math.max(widthOf(candidate), heightOf(candidate)), missing = Math.abs(widthOf(candidate) - heightOf(candidate));
+  if (diameter < MIN_DIAMETER || missing > Math.max(2, diameter * MAX_ASPECT_FRACTION) || missing + 3 > room(candidate))
     return;
-  let large = diameter >= 40;
+  let large = diameter >= LARGE_DIAMETER;
   if (large && missing)
-    restoreDiameter(b, diameter, color, fill, x, y, width);
-  let { left, right, top, bottom } = b, cx = (left + right) / 2, cy = (top + bottom) / 2, radius = diameter / 2, sample = (dir, offset) => {
-    let px = Math.floor(cx + dir.x * (radius + offset)), py = Math.floor(cy + dir.y * (radius + offset));
+    candidate = restoreDiameter(candidate, diameter, color, fill, cx, cy, width, tolerance);
+  let { left, right, top, bottom } = candidate, centerX = (left + right) / 2, centerY = (top + bottom) / 2, radius = diameter / 2, sample = (dir, offset) => {
+    let px = Math.floor(centerX + dir.x * (radius + offset)), py = Math.floor(centerY + dir.y * (radius + offset));
     if (px < 0 || py < 0 || px >= width || py >= height)
-      return -1;
+      return;
     return color(py * width + px);
   }, supported = 0, clear = 0, returning = 0;
-  for (let dir of directions) {
-    if (sample(dir, -1.6) === fill && difference(sample(dir, 1), fill) >= 6)
+  for (let dir of DIRECTIONS) {
+    let inner = sample(dir, -1.6), outer1 = sample(dir, 1), outer2 = sample(dir, 2);
+    if (inner !== void 0 && outer1 !== void 0 && channelDiff(inner, fill) <= tolerance && channelDiff(outer1, fill) >= MIN_EDGE_CONTRAST)
       supported++;
-    if (difference(sample(dir, 2), fill) >= 6)
+    if (outer2 !== void 0 && channelDiff(outer2, fill) >= MIN_EDGE_CONTRAST)
       clear++;
-    for (let d = 3;d <= 10; d++)
-      if (sample(dir, d) === fill) {
+    for (let d = 3;d <= 10; d++) {
+      let far = sample(dir, d);
+      if (far !== void 0 && channelDiff(far, fill) <= tolerance) {
         returning++;
         break;
       }
+    }
   }
   if (supported < (large ? 23 : 29) || clear < 24 || returning >= 6)
     return;
   let rim = [
-    color(y * width + left - 1),
-    color(y * width + right),
-    color((top - 1) * width + x),
-    color(bottom * width + x)
+    color(cy * width + left - 1),
+    color(cy * width + right),
+    color((top - 1) * width + cx),
+    color(bottom * width + cx)
   ];
-  if (!uniform(rim, 1, 6))
-    return large && uniform(rim, 0.75, 6) ? b : void 0;
-  let stroke = rimWidth(sample, rim[0], radius, room(b));
+  if (!uniformColors(rim, 1, RIM_COLOR_TOLERANCE))
+    return large && uniformColors(rim, 0.75, RIM_COLOR_TOLERANCE) ? candidate : void 0;
+  let stroke = rimWidth(sample, rim[0], radius, room(candidate));
   return { left: left - stroke, top: top - stroke, right: right + stroke, bottom: bottom + stroke };
 }
-function outerBox(box, pixels, fill, color, width, height) {
+
+// src/surfaces/box.ts
+var MIN_SIDE = 12, MIN_FILL_RATIO = 0.25, SOLID_MIN_SIDE = 32, SOLID_FILL_RATIO = 0.62, INSET_FRACTION = 0.08, MAX_BORDER_WIDTH = 4, BORDER_STEP_CONTRAST = 4, RIM_UNIFORMITY_TOLERANCE = 12, OUTSIDE_UNIFORMITY_TOLERANCE = 9, MIN_OUTSIDE_SAMPLES = 6, SAME_FILL_THRESHOLD = 8, RETURN_SCAN_MAX = 18;
+function detectOuterBox(box, pixels, fill, color, width, height, tolerance = 0) {
   let { left, top, right, bottom } = box, w = widthOf(box), h = heightOf(box);
-  if (w < 12 || h < 12 || w >= width || h >= height || pixels < 0.25 * w * h)
+  if (w < MIN_SIDE || h < MIN_SIDE || w >= width || h >= height || pixels < MIN_FILL_RATIO * w * h)
     return;
   if ((top === 0 || bottom === height) && (left === 0 || right === width))
     return;
-  let cx = left + Math.floor(w / 2), cy = top + Math.floor(h / 2), sides = [
+  let isFill = (c) => channelDiff(c, fill) <= tolerance, cx = left + Math.floor(w / 2), cy = top + Math.floor(h / 2), sides = [
     { at: cy * width + left, step: -1, tangent: width, room: left, span: h },
     { at: cy * width + right - 1, step: 1, tangent: width, room: width - right, span: h },
     { at: top * width + cx, step: -width, tangent: 1, room: top, span: w },
     { at: (bottom - 1) * width + cx, step: width, tangent: 1, room: height - bottom, span: w }
-  ], inset = Math.max(1, Math.floor(Math.min(w, h) * 0.08)), solid = Math.min(w, h) >= 32 && pixels >= 0.62 * w * h, hidden = sides.map(({ at, step }) => color(at - step * inset) !== fill && color(at) !== fill);
+  ], inset = Math.max(1, Math.floor(Math.min(w, h) * INSET_FRACTION)), solid = Math.min(w, h) >= SOLID_MIN_SIDE && pixels >= SOLID_FILL_RATIO * w * h, hidden = sides.map(({ at, step }) => !isFill(color(at - step * inset)) && !isFill(color(at)));
   if (hidden.filter(Boolean).length > (solid ? 1 : 0))
     return;
   if (!solid)
     for (let { at, step, tangent, span } of sides) {
       let quarter = Math.floor(span / 4) * tangent;
       for (let p of [at - quarter, at + quarter])
-        if (color(p) !== fill && color(p - step * (inset + 1)) !== fill)
+        if (!isFill(color(p)) && !isFill(color(p - step * (inset + 1))))
           return;
       for (let d = 0;d <= inset + 1; d++) {
         let p = at - step * d;
-        if (color(p) === fill)
+        if (isFill(color(p)))
           break;
-        if (color(p - quarter) === fill || color(p + quarter) === fill)
+        if (isFill(color(p - quarter)) || isFill(color(p + quarter)))
           return;
       }
-      if (pixels < 0.62 * w * h) {
+      if (pixels < SOLID_FILL_RATIO * w * h) {
         let offset = Math.floor(span / 5) * tangent;
-        if (color(at - offset) !== fill || color(at + offset) !== fill)
+        if (!isFill(color(at - offset)) || !isFill(color(at + offset)))
           return;
-        if (Math.min(w, h) < 24 && color(at - step) !== fill)
+        if (Math.min(w, h) < 24 && !isFill(color(at - step)))
           return;
       }
     }
   let border = sides.map(({ at, step, tangent, room }) => {
-    for (let d = Math.min(4, room - 1);d >= 1; d--) {
+    for (let d = Math.min(MAX_BORDER_WIDTH, room - 1);d >= 1; d--) {
       let p = at + step * d;
-      if (d === 4 && color(at + step) !== color(p))
+      if (d === 4 && channelDiff(color(at + step), color(p)) > tolerance)
         continue;
-      if (d === 3 && difference(fill, color(at + step)) > difference(fill, color(p)) + 3)
+      if (d === 3 && channelDiff(fill, color(at + step)) > channelDiff(fill, color(p)) + 3)
         continue;
-      if (difference(color(p), color(p + step)) >= 4 && difference(color(p - tangent), color(p + step - tangent)) >= 4 && difference(color(p + tangent), color(p + step + tangent)) >= 4)
+      if (channelDiff(color(p), color(p + step)) >= BORDER_STEP_CONTRAST && channelDiff(color(p - tangent), color(p + step - tangent)) >= BORDER_STEP_CONTRAST && channelDiff(color(p + tangent), color(p + step + tangent)) >= BORDER_STEP_CONTRAST)
         return d;
     }
     return 0;
@@ -1782,12 +1956,12 @@ function outerBox(box, pixels, fill, color, width, height) {
     if (room < 2)
       return 0;
     let edge = color(at + step);
-    return difference(edge, fill) < difference(edge, color(at + step * 2)) ? 1 : 0;
+    return channelDiff(edge, fill) < channelDiff(edge, color(at + step * 2)) ? 1 : 0;
   });
   if (growth.some((value, i) => value > sides[i].room))
     return;
   let rim = sides.map(({ at, step }, i) => color(at + step * growth[i]));
-  if (outlined && !uniform(rim, 0.75, 12))
+  if (outlined && !uniformColors(rim, 0.75, RIM_UNIFORMITY_TOLERANCE))
     return;
   let margin = outlined && Math.max(w, h) >= Math.min(w, h) * 2 ? 2 : 3, outside = [], returning = 0;
   for (let [i, { at, step, tangent, span, room }] of sides.entries()) {
@@ -1797,22 +1971,22 @@ function outerBox(box, pixels, fill, color, width, height) {
     let end = at + step * depth, half = Math.floor(span / 2);
     for (let k of [-half, -(half >> 1), 0, half >> 1, half - 1])
       outside.push(color(end + k * tangent));
-    for (let d = 5;d <= Math.min(room, 18); d++)
-      if (color(at + d * step) === fill) {
+    for (let d = 5;d <= Math.min(room, RETURN_SCAN_MAX); d++)
+      if (isFill(color(at + d * step))) {
         returning++;
         break;
       }
   }
-  if (outside.length < 6 || !uniform(outside, solid ? 0.8 : 0.9, 9))
+  if (outside.length < MIN_OUTSIDE_SAMPLES || !uniformColors(outside, solid ? 0.8 : 0.9, OUTSIDE_UNIFORMITY_TOLERANCE))
     return;
-  if (outside.filter((c) => difference(c, fill) < 8).length >= outside.length * 0.75 && rim.every((c) => difference(c, fill) < 8))
+  if (outside.filter((c) => channelDiff(c, fill) < SAME_FILL_THRESHOLD).length >= outside.length * 0.75 && rim.every((c) => channelDiff(c, fill) < SAME_FILL_THRESHOLD))
     return;
   if (returning >= 3) {
     let straight = sides.filter(({ at, step, tangent, span }, i) => {
       let p = at + step * growth[i], offset = Math.floor(span / 3) * tangent;
-      return color(p) !== fill && color(p) === color(p - offset) && color(p) === color(p + offset);
+      return !isFill(color(p)) && channelDiff(color(p), color(p - offset)) <= tolerance && channelDiff(color(p), color(p + offset)) <= tolerance;
     });
-    if (!outlined || outside.filter((c) => c === fill).length < outside.length * (straight.length >= 2 ? 0.9 : 1))
+    if (!outlined || outside.filter(isFill).length < outside.length * (straight.length >= 2 ? 0.9 : 1))
       return;
   }
   return {
@@ -1822,13 +1996,16 @@ function outerBox(box, pixels, fill, color, width, height) {
     bottom: bottom + growth[3]
   };
 }
+
+// src/surfaces/tracks.ts
+var MIN_RAIL_SIZE = 10, MIN_RAIL_ASPECT = 4, RAIL_INK_CONTRAST = 12, RAIL_FULL_SPAN_RATIO = 0.9, MAX_RAIL_THICKNESS_RATIO = 0.4, MIN_HANDLE_RATIO = 0.65, MAX_HANDLE_RATIO = 1.6, MIN_TRACK_LENGTH_MULTIPLE = 8, TRACK_FG_CONTRAST = 8, TRACK_BG_TOLERANCE = 5;
 function splitRail(region, color, width, height) {
   let horizontal = widthOf(region) >= heightOf(region), length = horizontal ? widthOf(region) : heightOf(region), size = horizontal ? heightOf(region) : widthOf(region);
-  if (size < 10 || length < size * 4 || (horizontal ? region.top === 0 || region.bottom === height : region.left === 0 || region.right === width))
+  if (size < MIN_RAIL_SIZE || length < size * MIN_RAIL_ASPECT || (horizontal ? region.top === 0 || region.bottom === height : region.left === 0 || region.right === width))
     return [];
   let first = region.top * width + region.left, along = horizontal ? 1 : width, across = horizontal ? width : 1, ink = (x, y) => {
     let origin = first + x * along, c = color(origin + y * across);
-    return difference(color(origin - across), c) >= 12 && difference(color(origin + size * across), c) >= 12;
+    return channelDiff(color(origin - across), c) >= RAIL_INK_CONTRAST && channelDiff(color(origin + size * across), c) >= RAIL_INK_CONTRAST;
   }, low = size, high = 0, start = length, end = 0;
   for (let y = 0;y < size; y++) {
     let a = length, b = 0, count = 0;
@@ -1837,17 +2014,17 @@ function splitRail(region, color, width, height) {
         continue;
       a = Math.min(a, x), b = x + 1, count++;
     }
-    if (count >= length * 0.9) {
+    if (count >= length * RAIL_FULL_SPAN_RATIO) {
       if (high && high !== y)
         return [];
       low = Math.min(low, y), high = y + 1;
     } else {
-      if (b - a > size * 1.6)
+      if (b - a > size * MAX_HANDLE_RATIO)
         return [];
       start = Math.min(start, a), end = Math.max(end, b);
     }
   }
-  if (!high || !low || high === size || high - low > size * 0.4 || end - start < size * 0.65 || end - start > size * 1.6)
+  if (!high || !low || high === size || high - low > size * MAX_RAIL_THICKNESS_RATIO || end - start < size * MIN_HANDLE_RATIO || end - start > size * MAX_HANDLE_RATIO)
     return [];
   let mid = Math.floor((start + end) / 2);
   for (let y = 1;y < size - 1; y++)
@@ -1868,30 +2045,40 @@ function splitRail(region, color, width, height) {
 }
 function joinTracks(parts, color, width, height, add) {
   for (let horizontal of [!0, !1]) {
-    let [start, end, near, far] = horizontal ? ["left", "right", "top", "bottom"] : ["top", "bottom", "left", "right"], stride = horizontal ? 1 : width, length = horizontal ? width : height, span = horizontal ? height : width, candidates = parts.filter((b) => horizontal ? widthOf(b) > heightOf(b) : heightOf(b) > widthOf(b)).sort((a, b) => a[near] - b[near] || a[far] - b[far] || a[start] - b[start]);
-    for (let i = 1;i < candidates.length; i++) {
-      let before = candidates[i - 1], after = candidates[i], thickness = before[far] - before[near], overlap = before[end] - after[start];
-      if (before[near] !== after[near] || before[far] !== after[far] || before[near] === 0 || before[far] === span || overlap < 0 || overlap > thickness / 2 || after[end] - before[start] < 8 * thickness)
+    let [start, end, near, far] = horizontal ? ["left", "right", "top", "bottom"] : ["top", "bottom", "left", "right"], stride = horizontal ? 1 : width, crossStride = horizontal ? width : 1, length = horizontal ? width : height, span = horizontal ? height : width, candidates = parts.filter((b) => b[near] > 0 && b[far] < span && b[end] - b[start] >= Math.floor((b[far] - b[near]) * 0.5)).sort((a, b) => a[near] - b[near] || a[far] - b[far] || a[start] - b[start]), i = 0;
+    while (i < candidates.length) {
+      let seed = candidates[i], thickness = seed[far] - seed[near], runEnd = i, chainEnd = seed[end];
+      while (runEnd + 1 < candidates.length) {
+        let next = candidates[runEnd + 1], overlap = chainEnd - next[start];
+        if (next[near] !== seed[near] || next[far] !== seed[far] || overlap < 0 || overlap > thickness / 2)
+          break;
+        chainEnd = Math.max(chainEnd, next[end]), runEnd++;
+      }
+      let segmentCount = runEnd - i + 1, runStart = seed[start];
+      if (i = runEnd + 1, segmentCount < 2 || chainEnd - runStart < MIN_TRACK_LENGTH_MULTIPLE * thickness)
         continue;
-      let origin = before[near] * (horizontal ? width : 1), at = (along, across) => color(origin + along * stride + across * (horizontal ? width : 1)), mid = Math.floor(thickness / 2), background = at(before[start] + thickness, -1), valid = !0;
-      for (let j = before[start] + mid;j < after[end] - mid; j++)
-        if (difference(at(j, mid), background) < 8 || difference(at(j, -1), background) > 5 || difference(at(j, thickness), background) > 5) {
+      let origin = seed[near] * crossStride, at = (along, across) => color(origin + along * stride + across * crossStride), mid = Math.floor(thickness / 2), sampleAlong = Math.min(chainEnd - 1, runStart + thickness), background = at(sampleAlong, -1), valid = !0;
+      for (let j = runStart + mid;j < chainEnd - mid; j++)
+        if (channelDiff(at(j, mid), background) < TRACK_FG_CONTRAST || channelDiff(at(j, -1), background) > TRACK_BG_TOLERANCE || channelDiff(at(j, thickness), background) > TRACK_BG_TOLERANCE) {
           valid = !1;
           break;
         }
       if (!valid)
         continue;
-      let first = before[start], last = after[end];
-      if (first > 1 && difference(at(first - 1, mid), at(first, mid)) < difference(at(first - 1, mid), background))
+      let first = runStart, last = chainEnd;
+      if (first > 1 && channelDiff(at(first - 1, mid), at(first, mid)) < channelDiff(at(first - 1, mid), background))
         first--;
-      if (last < length - 1 && difference(at(last, mid), at(last - 1, mid)) < difference(at(last, mid), background))
+      if (last < length - 1 && channelDiff(at(last, mid), at(last - 1, mid)) < channelDiff(at(last, mid), background))
         last++;
-      add({ ...before, [start]: first, [end]: last });
+      add({ ...seed, [start]: first, [end]: last });
     }
   }
 }
-function findSurfaces(data, width, height, regions = []) {
-  let view = new DataView(data.buffer, data.byteOffset, data.byteLength), color = (i) => view.getUint32(i * 4) >>> 8, seen = new Uint8Array(width * height), stack = [], parts = [], result = /* @__PURE__ */ new Map, add = ({ left, top, right, bottom }) => result.set(`${left},${top},${right},${bottom}`, { left, top, right, bottom }), matches = (i, value) => !seen[i] && color(i) === value;
+
+// src/surfaces.ts
+var MIN_TRACK_THICKNESS = 6, MIN_TRACK_FILL_RATIO = 0.8, LOSSY_COLOR_TOLERANCE = 3, SEED_LOOKAHEAD = 7;
+function collectComponents(color, width, height, tolerance, add) {
+  let seen = new Uint8Array(width * height), stack = [], parts = [], matches = (i, value) => !seen[i] && (tolerance === 0 ? color(i) === value : channelDiff(color(i), value) <= tolerance);
   function component(seed, value) {
     let left = width, right = 0, top = height, bottom = 0, pixels = 0;
     stack.push(seed);
@@ -1918,21 +2105,33 @@ function findSurfaces(data, width, height, regions = []) {
       }
     }
     let w = right - left, h = bottom - top, bounds = { left, top, right, bottom };
-    if (Math.min(w, h) >= 6 && Math.max(w, h) >= 2 * Math.min(w, h) && pixels >= 0.8 * w * h)
+    if (Math.min(w, h) >= MIN_TRACK_THICKNESS && pixels >= MIN_TRACK_FILL_RATIO * w * h)
       parts.push(bounds);
-    let box = disk(bounds, pixels, value, color, width, height) ?? outerBox(bounds, pixels, value, color, width, height);
+    let box = detectDisk(bounds, pixels, value, color, width, height, tolerance) ?? detectOuterBox(bounds, pixels, value, color, width, height, tolerance);
     if (box)
       add(box);
   }
-  for (let y = 0;y < height; y++)
-    for (let i = y * width;i < (y + 1) * width - 7; i++) {
+  for (let y = 0;y < height; y++) {
+    let rowEnd = (y + 1) * width - SEED_LOOKAHEAD;
+    for (let i = y * width;i < rowEnd; i++) {
       if (seen[i])
         continue;
       let value = color(i);
-      if (color(i + 1) === value && color(i + 7) === value)
+      if (tolerance === 0 ? color(i + 1) === value && color(i + SEED_LOOKAHEAD) === value : channelDiff(color(i + 1), value) <= tolerance && channelDiff(color(i + SEED_LOOKAHEAD), value) <= tolerance)
         component(i, value);
     }
-  joinTracks(parts, color, width, height, add);
+  }
+  return parts;
+}
+function findSurfaces(data, width, height, regions = [], lossy = !1) {
+  let color = colorReader(data), result = /* @__PURE__ */ new Map, add = ({ left, top, right, bottom }) => result.set(boxKey({ left, top, right, bottom }), { left, top, right, bottom }), parts = collectComponents(color, width, height, 0, add);
+  if (joinTracks(parts, color, width, height, add), lossy) {
+    let existing = [...result.values()], addUnique = (box) => {
+      if (!existing.some((b) => Math.abs(b.left - box.left) <= 2 && Math.abs(b.right - box.right) <= 2 && Math.abs(b.top - box.top) <= 2 && Math.abs(b.bottom - box.bottom) <= 2))
+        existing.push(box), add(box);
+    }, noisyParts = collectComponents(color, width, height, LOSSY_COLOR_TOLERANCE, addUnique);
+    joinTracks(noisyParts, color, width, height, addUnique);
+  }
   for (let region of regions) {
     let [rail, handle] = splitRail(region, color, width, height);
     if (!rail || !handle)
@@ -1947,43 +2146,97 @@ function findSurfaces(data, width, height, regions = []) {
 }
 
 // src/analyze.ts
-function background(view, width, height) {
-  let samples = /* @__PURE__ */ new Map, bg = 0, peak = 0, stride = Math.max(1, Math.floor(Math.sqrt(width * height / 50000))), shortSide = Math.min(width, height), inset = Math.min(2, Math.floor((shortSide - 1) / 2)), marginWeight = 1 + shortSide / (8 * stride);
+function background(color, width, height) {
+  if (width <= 0 || height <= 0)
+    return { red: 255, green: 255, blue: 255 };
+  let bucketWeight = /* @__PURE__ */ new Map, bucketExact = /* @__PURE__ */ new Map, bestBucket = 0, peakBucket = 0, stride = Math.max(1, Math.floor(Math.sqrt(width * height / 50000))), shortSide = Math.min(width, height), inset = Math.min(2, Math.floor((shortSide - 1) / 2)), marginWeight = 1 + shortSide / (8 * stride);
   for (let y = inset;y < height - inset; y += stride)
     for (let x = inset;x < width - inset; x += stride) {
-      let color = view.getUint32(4 * (y * width + x)) >>> 8, margin = Math.min(x, width - 1 - x, y, height - 1 - y) <= inset + stride, count = (samples.get(color) ?? 0) + (margin ? marginWeight : 1);
-      if (samples.set(color, count), count > peak)
-        bg = color, peak = count;
+      let rgb = color(y * width + x), bucket = quantizeRgb(rgb, 2), weight = Math.min(x, width - 1 - x, y, height - 1 - y) <= inset + stride ? marginWeight : 1, nextWeight = (bucketWeight.get(bucket) ?? 0) + weight;
+      bucketWeight.set(bucket, nextWeight);
+      let exact = bucketExact.get(bucket);
+      if (!exact)
+        exact = /* @__PURE__ */ new Map, bucketExact.set(bucket, exact);
+      if (exact.set(rgb, (exact.get(rgb) ?? 0) + weight), nextWeight > peakBucket)
+        bestBucket = bucket, peakBucket = nextWeight;
     }
+  let bg = 0, peakExact = 0;
+  for (let [rgb, count] of bucketExact.get(bestBucket) ?? [])
+    if (count > peakExact)
+      bg = rgb, peakExact = count;
   return { red: bg >> 16, green: bg >> 8 & 255, blue: bg & 255 };
 }
 function foreground(data, width, height) {
-  let view = new DataView(data.buffer, data.byteOffset, data.byteLength), { red, green, blue } = background(view, width, height), contrast = new Uint8Array(width * height), ink = new Uint8Array(contrast.length);
-  for (let i = 0;i < contrast.length; i++)
-    contrast[i] = Math.max(Math.abs(view.getUint8(i * 4) - red), Math.abs(view.getUint8(i * 4 + 1) - green), Math.abs(view.getUint8(i * 4 + 2) - blue));
-  for (let i = 0;i < contrast.length; i++) {
-    let delta = contrast[i] ?? 0;
-    if (delta >= 64)
-      ink[i] = 1;
-    if (delta >= 20 && delta < 128 && i >= width && i + width < contrast.length && i % width > 0 && i % width < width - 1) {
-      let a = contrast[i - 1] ?? 0, b = contrast[i + 1] ?? 0, c = contrast[i - width] ?? 0, d = contrast[i + width] ?? 0;
-      if (Math.min(a, b, c, d) < 8 && Math.max(a, b, c, d) < 128)
-        ink[i] = 2;
+  let size = width * height, ink = new Uint8Array(size);
+  if (size === 0)
+    return ink;
+  let color = colorReader(data), { red, green, blue } = background(color, width, height), contrast = new Uint8Array(size);
+  for (let i = 0;i < size; i++) {
+    let base = i * 4;
+    contrast[i] = Math.max(Math.abs((data[base] ?? 0) - red), Math.abs((data[base + 1] ?? 0) - green), Math.abs((data[base + 2] ?? 0) - blue));
+  }
+  for (let y = 0;y < height; y++) {
+    let row = y * width;
+    for (let x = 0;x < width; x++) {
+      let i = row + x, delta = contrast[i] ?? 0;
+      if (delta >= 64)
+        ink[i] = 1;
+      if (delta >= 20 && delta < 128) {
+        let minNeighbor = 255, maxNeighbor = 0, neighborCount = 0;
+        if (x > 0) {
+          let v = contrast[i - 1] ?? 0;
+          if (v < minNeighbor)
+            minNeighbor = v;
+          if (v > maxNeighbor)
+            maxNeighbor = v;
+          neighborCount++;
+        }
+        if (x + 1 < width) {
+          let v = contrast[i + 1] ?? 0;
+          if (v < minNeighbor)
+            minNeighbor = v;
+          if (v > maxNeighbor)
+            maxNeighbor = v;
+          neighborCount++;
+        }
+        if (y > 0) {
+          let v = contrast[i - width] ?? 0;
+          if (v < minNeighbor)
+            minNeighbor = v;
+          if (v > maxNeighbor)
+            maxNeighbor = v;
+          neighborCount++;
+        }
+        if (y + 1 < height) {
+          let v = contrast[i + width] ?? 0;
+          if (v < minNeighbor)
+            minNeighbor = v;
+          if (v > maxNeighbor)
+            maxNeighbor = v;
+          neighborCount++;
+        }
+        if (neighborCount > 0 && minNeighbor < 8 && maxNeighbor < 128)
+          ink[i] = 2;
+      }
     }
   }
-  let adjacent = [-width - 1, -width, -width + 1, -1, 1, width - 1, width, width + 1];
   for (let i = 0;i < ink.length; i++) {
     if (ink[i] !== 2)
       continue;
     let component = [i];
     ink[i] = 0;
-    for (let p of component)
-      for (let offset of adjacent) {
-        let next = p + offset;
-        if (ink[next] !== 2)
-          continue;
-        ink[next] = 0, component.push(next);
+    for (let idx = 0;idx < component.length; idx++) {
+      let p = component[idx], px = p % width, py = (p - px) / width, yMin = py > 0 ? py - 1 : 0, yMax = py + 1 < height ? py + 1 : height - 1, xMin = px > 0 ? px - 1 : 0, xMax = px + 1 < width ? px + 1 : width - 1;
+      for (let ny = yMin;ny <= yMax; ny++) {
+        let nrow = ny * width;
+        for (let nx = xMin;nx <= xMax; nx++) {
+          let next = nrow + nx;
+          if (ink[next] !== 2)
+            continue;
+          ink[next] = 0, component.push(next);
+        }
       }
+    }
     for (let p of component)
       if (component.length >= 32 || (contrast[p] ?? 0) >= 64)
         ink[p] = 1;
@@ -2058,6 +2311,8 @@ function segment(mask, width, height) {
     for (let box of groups) {
       if (heightOf(box) === 1 && (box.top === 0 || box.bottom === height))
         continue;
+      if (widthOf(box) === 1 && (box.left === 0 || box.right === width))
+        continue;
       if (widthOf(box) * heightOf(box) < 20)
         continue;
       if (groups.length > 1 && heightOf(box) > 2)
@@ -2068,48 +2323,64 @@ function segment(mask, width, height) {
   }
   return rows(0, 0, width, height), boxes.sort((a, b) => a.top - b.top || a.left - b.left), groupLines(boxes, controls);
 }
+function lineAlignmentMatches(prev, box, tol, fixed) {
+  let left = Math.abs(box.left - prev.left) <= tol, right = Math.abs(box.right - prev.right) <= tol, center = Math.abs(centerXOf(box) - centerXOf(prev)) <= tol;
+  if (fixed) {
+    if (fixed === "left")
+      return left ? "left" : void 0;
+    if (fixed === "right")
+      return right ? "right" : void 0;
+    return center ? "center" : void 0;
+  }
+  if (left && !right)
+    return "left";
+  if (right && !left)
+    return "right";
+  if (left && right)
+    return;
+  return center ? "center" : void 0;
+}
 function groupLines(boxes, controls) {
   let blocks = [], rules = boxes.filter(divider);
   for (let box of boxes) {
-    let match = !controls.has(box) && blocks.findLast((lines) => {
-      let prev = lines.at(-1);
-      if (!prev || controls.has(prev) || prev.bottom > box.top)
-        return !1;
-      let h = Math.max(heightOf(box), heightOf(prev));
-      return Math.min(heightOf(box), heightOf(prev)) >= h * 0.65 && Math.min(widthOf(box), widthOf(prev)) > h * 1.2 && Math.abs(box.left - prev.left) <= Math.max(3, h * 0.15) && box.top - prev.bottom <= h * 0.85 && !rules.some((rule) => rule.top >= prev.bottom && rule.bottom <= box.top && rule.left < Math.min(prev.right, box.right) && rule.right > Math.max(prev.left, box.left));
-    });
-    if (match)
-      match.push(box);
-    else
-      blocks.push([box]);
+    let matched, nextAlignment;
+    if (!controls.has(box))
+      for (let i = blocks.length - 1;i >= 0; i--) {
+        let block = blocks[i], prev = block.lines.at(-1);
+        if (!prev || controls.has(prev) || prev.bottom > box.top)
+          continue;
+        let h = Math.max(heightOf(box), heightOf(prev));
+        if (Math.min(heightOf(box), heightOf(prev)) < h * 0.65)
+          continue;
+        if (widthOf(prev) <= h * 1.2 || widthOf(box) < h * 0.4)
+          continue;
+        if (box.top - prev.bottom > h * 0.85)
+          continue;
+        let tol = Math.max(3, h * 0.15), left = Math.abs(box.left - prev.left) <= tol, right = Math.abs(box.right - prev.right) <= tol, center = Math.abs(centerXOf(box) - centerXOf(prev)) <= tol;
+        if (!(block.alignment ? lineAlignmentMatches(prev, box, tol, block.alignment) !== void 0 : left || right || center))
+          continue;
+        if (rules.some((rule) => rule.top >= prev.bottom && rule.bottom <= box.top && rule.left < Math.min(prev.right, box.right) && rule.right > Math.max(prev.left, box.left)))
+          continue;
+        matched = block, nextAlignment = block.alignment ?? lineAlignmentMatches(prev, box, tol);
+        break;
+      }
+    if (matched) {
+      if (matched.lines.push(box), nextAlignment)
+        matched.alignment = nextAlignment;
+    } else
+      blocks.push({ lines: [box] });
   }
-  return blocks.map((lines, index) => ({
+  return blocks.map(({ lines }, index) => ({
     id: index + 1,
     ...bounds(lines),
     ...lines.length > 1 ? { lines } : {}
   }));
 }
-function cropRgba(data, width, height, { left, top, right, bottom }) {
-  if (![left, top, right, bottom].every(Number.isInteger) || left < 0 || top < 0 || right > width || bottom > height || left >= right || top >= bottom)
-    throw RangeError("Focus must be a non-empty rectangle with integer bounds inside the screenshot.");
-  let stride = (right - left) * 4, pixels = new Uint8Array(stride * (bottom - top));
-  for (let y = top;y < bottom; y++) {
-    let start = (y * width + left) * 4;
-    pixels.set(data.subarray(start, start + stride), (y - top) * stride);
-  }
-  return pixels;
-}
-function analyze(data, width, height, groups, focus) {
-  let pixels = focus ? cropRgba(data, width, height, focus) : data, scanWidth = focus ? widthOf(focus) : width, scanHeight = focus ? heightOf(focus) : height, regions = segment(foreground(pixels, scanWidth, scanHeight), scanWidth, scanHeight), boxes = findSurfaces(pixels, scanWidth, scanHeight, regions);
-  if (focus) {
-    let restoreCoordinates = (box) => {
-      box.left += focus.left, box.right += focus.left, box.top += focus.top, box.bottom += focus.top;
-    };
-    for (let region of regions)
-      restoreCoordinates(region), region.lines?.forEach(restoreCoordinates);
-    boxes.forEach(restoreCoordinates);
-  }
-  let gaps = neighbors(regions);
+function analyze(data, width, height, groups, focus, options) {
+  let pixels = focus ? cropRgba(data, width, height, focus) : data, scanWidth = focus ? widthOf(focus) : width, scanHeight = focus ? heightOf(focus) : height, localRegions = segment(foreground(pixels, scanWidth, scanHeight), scanWidth, scanHeight), localBoxes = findSurfaces(pixels, scanWidth, scanHeight, localRegions, Boolean(options?.lossy)), regions = focus ? localRegions.map((region) => ({
+    ...offsetBox(region, focus.left, focus.top),
+    ...region.lines ? { lines: region.lines.map((line) => offsetBox(line, focus.left, focus.top)) } : {}
+  })) : localRegions, boxes = focus ? localBoxes.map((box) => offsetBox(box, focus.left, focus.top)) : localBoxes, gaps = neighbors(regions);
   return {
     width,
     height,
@@ -2123,13 +2394,52 @@ function analyze(data, width, height, groups, focus) {
   };
 }
 
+// src/compare.ts
+function overlaps(a, b) {
+  return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+}
+function between(a, b) {
+  return {
+    x: Math.max(0, b.left - a.right, a.left - b.right),
+    y: Math.max(0, b.top - a.bottom, a.top - b.bottom),
+    left: b.left - a.left,
+    top: b.top - a.top
+  };
+}
+function nestedPair(a, b) {
+  if (containsBox(a, b))
+    return { outer: a, inner: b };
+  if (containsBox(b, a))
+    return { outer: b, inner: a };
+  return;
+}
+function compare(selection) {
+  if (selection?.kind !== "regions" || !selection.b)
+    return;
+  let { a, b } = selection, { x, y, left, top } = between(a, b), right = b.right - a.right, bottom = b.bottom - a.bottom, nested = nestedPair(a, b);
+  return {
+    from: a.id,
+    to: b.id,
+    gap: { x, y },
+    insets: nested ? {
+      outer: nested.outer.id,
+      inner: nested.inner.id,
+      left: Math.abs(left),
+      top: Math.abs(top),
+      right: Math.abs(right),
+      bottom: Math.abs(bottom)
+    } : void 0,
+    delta: { left, top, right, bottom, centerX: (left + right) / 2, centerY: (top + bottom) / 2 }
+  };
+}
+
 // src/context.ts
 var edges2 = {
   x: ["left", "right", "top", "bottom"],
   y: ["top", "bottom", "left", "right"]
-}, boxKey = ({ left, top, right, bottom }) => `${left},${top},${right},${bottom}`, area = (box) => widthOf(box) * heightOf(box);
-function encloses(outer, inner) {
-  return outer.left <= inner.left && outer.top <= inner.top && outer.right >= inner.right && outer.bottom >= inner.bottom && area(outer) > area(inner);
+}, ENCLOSURE_MATCH_TOLERANCE = 2;
+function matchesSurface(region, surface) {
+  return Math.abs(region.left - surface.left) <= ENCLOSURE_MATCH_TOLERANCE && Math.abs(region.right - surface.right) <= ENCLOSURE_MATCH_TOLERANCE && Math.abs(region.top - surface.top) <= ENCLOSURE_MATCH_TOLERANCE && Math.abs(region.bottom - surface.bottom) <= ENCLOSURE_MATCH_TOLERANCE;
 }
 function crossesAxis(box, axis) {
   return divider(box) && (axis === "x" ? heightOf(box) > widthOf(box) : widthOf(box) > heightOf(box));
@@ -2142,19 +2452,19 @@ function groupContext({
   let observations = [];
   if (!groups.length)
     return observations;
-  let byId = new Map(regions.map((region) => [region.id, region])), keys = new Map(regions.map((region) => [region.id, boxKey(region)])), surfaces = boxes.toSorted((a, b) => area(a) - area(b) || a.id.localeCompare(b.id));
+  let byId = new Map(regions.map((region) => [region.id, region])), surfaces = boxes.toSorted((a, b) => areaOf(a) - areaOf(b) || a.id.localeCompare(b.id));
   for (let group of groups) {
     let memberIds = new Set(group.members), members = group.members.map((id) => byId.get(id)).filter((region) => !!region);
     if (members.length < 2 || members.length !== group.members.length || members.some(divider))
       continue;
-    let enclosing = surfaces.filter((surface) => encloses(surface, group)), enclosureKeys = new Set(enclosing.map(boxKey));
+    let enclosing = surfaces.filter((surface) => strictlyEncloses(surface, group));
     for (let axis of ["x", "y"]) {
       let [start, end, near, far] = edges2[axis], ordered = members.toSorted((a, b) => a[start] - b[start]), laneStart = -1 / 0, laneEnd = 1 / 0;
       for (let member of ordered)
         laneStart = Math.max(laneStart, member[near]), laneEnd = Math.min(laneEnd, member[far]);
       if (laneStart >= laneEnd || ordered.some((member, i) => i > 0 && member[start] < ordered[i - 1][end]))
         continue;
-      let others = regions.filter((region) => !memberIds.has(region.id) && !enclosureKeys.has(keys.get(region.id)) && region[near] < laneEnd && region[far] > laneStart), rules = [], content = [];
+      let others = regions.filter((region) => !memberIds.has(region.id) && !(containsBox(region, group, ENCLOSURE_MATCH_TOLERANCE) && enclosing.some((s) => matchesSurface(region, s))) && region[near] < laneEnd && region[far] > laneStart), rules = [], content = [];
       for (let region of others)
         (crossesAxis(region, axis) ? rules : content).push(region);
       for (let side of ["before", "after"]) {
@@ -2224,45 +2534,11 @@ var dejavu_sans_mono_bold_default = {
 // src/labels.ts
 var advance = 9, cellHeight = 18, maskScale = 5, alphabet = Object.keys(dejavu_sans_mono_bold_default.glyphs).join(""), paths = dejavu_sans_mono_bold_default.glyphs;
 
-// src/overlay.ts
-var modes = ["spacing", "groups", "guides", "ids", "boxes", "grid", "original"], cyan = "#60f5e1", amber = "#ffbc79", ink = "#101929", clamp = (x, min, max) => Math.min(Math.max(x, min), max);
+// src/plot.ts
+var modes = ["spacing", "groups", "guides", "ids", "boxes", "grid", "original"], cyan = "#60f5e1", amber = "#ffbc79", violet = "#d6b6ff", ink = "#101929", clamp = (x, min, max) => Math.min(Math.max(x, min), max), signedPx = (n) => `${n > 0 ? "+" : ""}${n} px`;
 function coordinateLabel(axis, position, offset) {
   let delta = offset > 0 ? "+" + offset : String(offset);
   return axis + " " + position + (offset ? " " + delta : "");
-}
-function between(a, b) {
-  return {
-    x: Math.max(0, b.left - a.right, a.left - b.right),
-    y: Math.max(0, b.top - a.bottom, a.top - b.bottom),
-    left: b.left - a.left,
-    top: b.top - a.top
-  };
-}
-function nestedPair(a, b) {
-  let inside = (inner, outer) => inner.left >= outer.left && inner.right <= outer.right && inner.top >= outer.top && inner.bottom <= outer.bottom;
-  if (inside(b, a))
-    return { outer: a, inner: b };
-  if (inside(a, b))
-    return { outer: b, inner: a };
-}
-function compare(selection) {
-  if (selection?.kind !== "regions" || !selection.b)
-    return;
-  let { a, b } = selection, { x, y, left, top } = between(a, b), right = b.right - a.right, bottom = b.bottom - a.bottom, nested = nestedPair(a, b);
-  return {
-    from: a.id,
-    to: b.id,
-    gap: { x, y },
-    insets: nested ? {
-      outer: nested.outer.id,
-      inner: nested.inner.id,
-      left: Math.abs(left),
-      top: Math.abs(top),
-      right: Math.abs(right),
-      bottom: Math.abs(bottom)
-    } : void 0,
-    delta: { left, top, right, bottom, centerX: (left + right) / 2, centerY: (top + bottom) / 2 }
-  };
 }
 function plot(layout, mode, step, selection, displayWidth) {
   let { width: w, height: h, regions, gaps, guides } = layout, u = clamp(w / (displayWidth ?? 1000), 0.9, Math.min(maskScale, w / 420)), compact = displayWidth !== void 0 && displayWidth < 590, marks = [], tags = [], labelWidth = (text) => (text.length * advance + (compact ? 8 : 12)) * u;
@@ -2275,21 +2551,27 @@ function plot(layout, mode, step, selection, displayWidth) {
     let tw = labelWidth(text);
     x = clamp(x, tw / 2 + u, w - tw / 2 - u), y = clamp(y, 11 * u, h - 11 * u), tags.push({ kind: "tag", x, y, tw, text, color, group });
   }
-  function horizontal(x1, x2, y, color) {
+  function horizontal(x1, x2, y, color, text = `${x2 - x1} px`) {
     line(x1, y, x2, y, color);
     for (let x of [x1, x2])
       line(x, y - 5 * u, x, y + 5 * u, color);
-    tag((x1 + x2) / 2, y + (x2 - x1 < (compact ? 40 : 62) * u ? 17 * u : 0), `${x2 - x1} px`, color);
+    tag((x1 + x2) / 2, y + (x2 - x1 < (compact ? 40 : 62) * u ? 17 * u : 0), text, color);
   }
-  function vertical(y1, y2, x, side = -1, labelY = (y1 + y2) / 2, color = amber) {
+  function vertical(y1, y2, x, side = -1, labelY = (y1 + y2) / 2, color = amber, text = `${y2 - y1} px`) {
     let middle = (y1 + y2) / 2, labelX = x + side * (compact ? 25 : 41) * u;
     line(x, y1, x, y2, color);
     for (let y of [y1, y2])
       line(x - 5 * u, y, x + 5 * u, y, color);
-    line(x, middle, x + side * 10 * u, labelY, color), line(x + side * 10 * u, labelY, labelX, labelY, color), tag(labelX, labelY, `${y2 - y1} px`, color);
+    line(x, middle, x + side * 10 * u, labelY, color), line(x + side * 10 * u, labelY, labelX, labelY, color), tag(labelX, labelY, text, color);
   }
   function outline(box, color, opacity) {
     marks.push({ kind: "outline", box, color, opacity });
+  }
+  function drawFocusFrame() {
+    if (!layout.focus)
+      return;
+    let { left: l, top: t, right: r, bottom: b } = layout.focus;
+    line(l, t, r, t, violet, !0), line(r, t, r, b, violet, !0), line(l, b, r, b, violet, !0), line(l, t, l, b, violet, !0);
   }
   function grid(full) {
     if (step <= 0)
@@ -2446,20 +2728,19 @@ function plot(layout, mode, step, selection, displayWidth) {
     }
     let shown = /* @__PURE__ */ new Set;
     for (let { inside, outside } of layout.closerOutside) {
-      let key = outside.axis + outside.from;
+      let key = `${outside.axis}:${outside.from}:${outside.to}`;
       if (inside.px - outside.px <= alignmentTolerance || shown.has(key))
         continue;
       let a = regions[outside.from - 1], b = regions[outside.to - 1];
       if (!a || !b)
         continue;
-      let violet = "#d6b6ff";
       if (outside.axis === "y") {
-        let x = Math.min(a.left, b.left) - 7 * u;
+        let x = Math.max(a.left, b.left) - 7 * u;
         if (x < (compact ? 24 : 52) * u)
           continue;
         vertical(a.bottom, b.top, x, -1, void 0, violet);
       } else {
-        let y = Math.min(a.top, b.top) - 30 * u;
+        let y = Math.max(a.top, b.top) - 30 * u;
         if (y < 11 * u)
           continue;
         horizontal(a.right, b.left, y, violet);
@@ -2515,11 +2796,28 @@ function plot(layout, mode, step, selection, displayWidth) {
       let x = Math.min(a.left, b.left);
       vertical(Math.min(a.bottom, b.bottom), Math.max(a.top, b.top), x, x < 60 * u ? 1 : -1);
     }
+    if (overlaps(a, b)) {
+      let rightDelta = b.right - a.right, bottomDelta = b.bottom - a.bottom;
+      if (rightDelta !== 0) {
+        let y = Math.round((b.top + b.bottom) / 2);
+        horizontal(Math.min(a.right, b.right), Math.max(a.right, b.right), y, cyan, signedPx(rightDelta));
+      } else if (gap.left !== 0) {
+        let y = Math.round((b.top + b.bottom) / 2);
+        horizontal(Math.min(a.left, b.left), Math.max(a.left, b.left), y, cyan, signedPx(gap.left));
+      }
+      if (bottomDelta !== 0) {
+        let x = Math.round((b.left + b.right) / 2);
+        vertical(Math.min(a.bottom, b.bottom), Math.max(a.bottom, b.bottom), x, x < 60 * u ? 1 : -1, void 0, amber, signedPx(bottomDelta));
+      } else if (gap.top !== 0) {
+        let x = Math.round((b.left + b.right) / 2);
+        vertical(Math.min(a.top, b.top), Math.max(a.top, b.top), x, x < 60 * u ? 1 : -1, void 0, amber, signedPx(gap.top));
+      }
+    }
   }
   if (mode !== "original") {
     if (mode === "spacing" || mode === "grid")
       grid(mode === "grid");
-    if (!selection || selection.kind === "regions" && !selection.b) {
+    if (drawFocusFrame(), !selection || selection.kind === "regions" && !selection.b) {
       if (mode === "ids")
         showIds(regions);
       if (mode === "boxes") {
@@ -2545,6 +2843,18 @@ function plot(layout, mode, step, selection, displayWidth) {
 }
 
 // src/command.ts
+var SUMMARY_LIMITS = {
+  regions: 40,
+  boxes: 40,
+  labelGaps: 12,
+  guides: 8,
+  gaps: 40,
+  groups: 12,
+  groupMembers: 40,
+  groupGaps: 20,
+  closerOutside: 12,
+  groupContext: 12
+};
 function focusBox(text) {
   let fields = text.split(",");
   if (fields.length !== 4 || !fields.every((n) => /^\d+$/.test(n)))
@@ -2577,6 +2887,7 @@ function select(layout, snap, pair, boxesOnly = !1) {
       throw Error("Use --pair id,id with two different region, box or group IDs from this screenshot.");
     return { kind: "regions", a, b };
   }
+  return;
 }
 async function protectInput(input, outputs) {
   let source = await import_promises.stat(input);
@@ -2591,17 +2902,37 @@ async function protectInput(input, outputs) {
       throw Error("Choose a different output prefix to preserve the input.");
   }
 }
-function summary(layout) {
-  function rows(items) {
-    return items.slice(0, 40).map(({ id, left, top, right, bottom }) => [id, left, top, right, bottom]);
+function safeInlineJson(value) {
+  return JSON.stringify(value).replaceAll("<", "\\u003c").replaceAll("\u2028", "\\u2028").replaceAll("\u2029", "\\u2029");
+}
+function summary(layout, context) {
+  function rows(items, limit) {
+    return items.slice(0, limit).map(({ id, left, top, right, bottom }) => [id, left, top, right, bottom]);
   }
-  let regions = rows(layout.regions), guides = layout.guides.slice(0, 8).map(({ edge, at, source, members }) => ({
+  let regions = rows(layout.regions, SUMMARY_LIMITS.regions), boxes = rows(layout.boxes, SUMMARY_LIMITS.boxes), guides = layout.guides.slice(0, SUMMARY_LIMITS.guides).map(({ edge, at, source, members }) => ({
     edge,
     at,
     source,
     count: members.length,
-    offsets: Object.fromEntries(members.filter((m) => m.id <= regions.length && m.offset !== 0).map((m) => [m.id, m.offset]))
-  }));
+    offsets: Object.fromEntries(members.filter((m) => m.offset !== 0).map((m) => [m.id, m.offset]))
+  })), truncated = {}, track = (key, shown, total) => {
+    if (total > shown)
+      truncated[key] = { shown, total };
+  };
+  if (track("regions", regions.length, layout.regions.length), track("boxes", boxes.length, layout.boxes.length), track("labelGaps", Math.min(SUMMARY_LIMITS.labelGaps, layout.labelGaps.length), layout.labelGaps.length), track("guides", guides.length, layout.guides.length), track("gaps", Math.min(SUMMARY_LIMITS.gaps, layout.gaps.length), layout.gaps.length), track("groups", Math.min(SUMMARY_LIMITS.groups, layout.groups.length), layout.groups.length), track("groupGaps", Math.min(SUMMARY_LIMITS.groupGaps, layout.groupGaps.length), layout.groupGaps.length), track("closerOutside", Math.min(SUMMARY_LIMITS.closerOutside, layout.closerOutside.length), layout.closerOutside.length), context)
+    track("groupContext", Math.min(SUMMARY_LIMITS.groupContext, context.length), context.length);
+  let groups = layout.groups.slice(0, SUMMARY_LIMITS.groups).map(({ id, source, members, inside }) => {
+    if (members.length > SUMMARY_LIMITS.groupMembers)
+      track(`group.${id}.members`, SUMMARY_LIMITS.groupMembers, members.length);
+    if (inside.length > SUMMARY_LIMITS.groupMembers)
+      track(`group.${id}.inside`, SUMMARY_LIMITS.groupMembers, inside.length);
+    return {
+      id,
+      source,
+      members: members.slice(0, SUMMARY_LIMITS.groupMembers),
+      inside: inside.slice(0, SUMMARY_LIMITS.groupMembers)
+    };
+  });
   return {
     width: layout.width,
     height: layout.height,
@@ -2610,18 +2941,14 @@ function summary(layout) {
     boxCount: layout.boxes.length,
     columns: ["id", "left", "top", "right", "bottom"],
     regions,
-    boxes: rows(layout.boxes),
-    labelGaps: layout.labelGaps.slice(0, 12),
+    boxes,
+    labelGaps: layout.labelGaps.slice(0, SUMMARY_LIMITS.labelGaps),
     guides,
-    gaps: layout.gaps.slice(0, 40),
-    groups: layout.groups.slice(0, 12).map(({ id, source, members, inside }) => ({
-      id,
-      source,
-      members: members.slice(0, 40),
-      inside: inside.slice(0, 40)
-    })),
-    groupGaps: layout.groupGaps.slice(0, 20),
-    closerOutside: layout.closerOutside.slice(0, 12)
+    gaps: layout.gaps.slice(0, SUMMARY_LIMITS.gaps),
+    groups,
+    groupGaps: layout.groupGaps.slice(0, SUMMARY_LIMITS.groupGaps),
+    closerOutside: layout.closerOutside.slice(0, SUMMARY_LIMITS.closerOutside),
+    ...Object.keys(truncated).length ? { truncated } : {}
   };
 }
 async function run(renderer) {
@@ -2638,11 +2965,12 @@ async function run(renderer) {
       out: { type: "string" },
       html: { type: "boolean" },
       full: { type: "boolean" },
+      version: { type: "boolean", short: "v" },
       help: { type: "boolean", short: "h" }
     }
   }), usage = `${renderer.portable ? "node scripts/measure.cjs screenshot.png" : "bun run measure <screenshot>"} [--mode spacing|groups|guides|ids|boxes|grid] [--grid 64] [--out prefix] [--html]
 Writes an annotated PNG and JSON report ${renderer.portable ? "in a new temporary directory" : "beside the input"} by default.
---snap x,y    Snap a point to guides within 8 image pixels.
+--snap x,y    Snap a point to guides within 8 image pixels (guides or boxes mode).
 --mode ids    Label each detected region with its JSON ID.
 --mode boxes  Label flat fills and nested controls with B IDs.
 --mode groups Compare gaps inside and outside groups. Include nearby rules and enclosures when visible.
@@ -2651,9 +2979,12 @@ Writes an annotated PNG and JSON report ${renderer.portable ? "in a new temporar
 --pair id,id  Compare regions, boxes or groups, for example --pair B1,B2.
 --grid 0      Hide the background grid.
 --html        Include a self-contained inspector.
---full        Print all measurements as JSON.`;
+--full        Print all measurements as JSON.
+--version     Print the tool version.`;
   if (values.help)
     return console.log(usage);
+  if (values.version)
+    return console.log(`perfectly-aligned ${version}`);
   let input = positionals[0];
   if (!input || positionals.length !== 1)
     throw Error(usage);
@@ -2662,22 +2993,33 @@ Writes an annotated PNG and JSON report ${renderer.portable ? "in a new temporar
   let defaultMode = values.group ? "groups" : "spacing", requested = modes.find((m) => (values.mode ?? defaultMode) === m);
   if (!requested || requested === "original")
     throw Error("Use --mode spacing, groups, guides, ids, boxes or grid.");
-  let mode = values.snap === void 0 || requested === "boxes" ? requested : "guides", step = Number(values.grid);
-  if (!Number.isInteger(step) || step < 0 || step > 8192 || !values.grid || step === 0 && mode === "grid")
-    throw Error("Use an integer grid size from 1 to 8192, or 0 to disable the background grid.");
-  let image = await renderer.read(input), { data, width, height } = image, focus = values.focus === void 0 ? void 0 : focusBox(values.focus), layout = analyze(data, width, height, values.group, focus), selection = select(layout, values.snap, values.pair, mode === "boxes"), comparison = compare(selection), context = mode === "groups" || values.group ? groupContext(layout) : void 0, report = { ...layout, groupContext: context, selection, comparison }, { dir, name } = import_node_path.parse(input), outputDir = renderer.portable && !values.out ? await import_promises.mkdtemp(import_node_path.join(import_node_os.tmpdir(), "perfectly-aligned-")) : dir, prefix = import_node_path.resolve(values.out ?? import_node_path.join(outputDir, name + ".guides")), files = {
+  if (values.snap !== void 0 && values.mode !== void 0 && requested !== "guides" && requested !== "boxes")
+    throw Error("Use --snap with --mode guides or --mode boxes.");
+  let mode = values.snap === void 0 || requested === "boxes" ? requested : "guides";
+  if (!values.grid || !/^\d+$/.test(values.grid))
+    throw Error("Use --grid with an integer size from 1 to 8192, or 0 to disable the background grid.");
+  let step = Number(values.grid);
+  if (!Number.isInteger(step) || step < 0 || step > 8192 || step === 0 && mode === "grid")
+    throw Error("Use --grid with an integer size from 1 to 8192, or 0 to disable the background grid.");
+  let image = await renderer.read(input), { data, width, height, lossy } = image, focus = values.focus === void 0 ? void 0 : focusBox(values.focus), layout = analyze(data, width, height, values.group, focus, lossy ? { lossy } : void 0), selection = select(layout, values.snap, values.pair, mode === "boxes"), comparison = compare(selection), context = mode === "groups" || values.group ? groupContext(layout) : void 0, report = { ...layout, groupContext: context, selection, comparison }, { dir, name } = import_node_path.parse(input), outputDir = renderer.portable && !values.out ? await import_promises.mkdtemp(import_node_path.join(import_node_os.tmpdir(), "perfectly-aligned-")) : dir, prefix = import_node_path.resolve(values.out ?? import_node_path.join(outputDir, name + ".guides")), files = {
     png: prefix + ".png",
     json: prefix + ".json",
     html: values.html ? prefix + ".html" : void 0
   };
   if (await protectInput(input, Object.values(files)), await import_promises.mkdir(import_node_path.dirname(prefix), { recursive: !0 }), files.html) {
-    let { template, source } = await renderer.viewer(image), html = template.replace("__IMAGE__", () => "data:image/png;base64," + source.toString("base64")).replace("__STATE__", () => JSON.stringify({ layout, mode, step, selection }));
+    let { template, source } = await renderer.viewer(image), html = template.replace("__IMAGE__", () => "data:image/png;base64," + source.toString("base64")).replace("__STATE__", () => safeInlineJson({ layout, mode, step, selection, stem: name }));
     await import_promises.writeFile(files.html, html);
   }
   if (await import_promises.writeFile(files.png, await renderer.draw(image, layout, mode, step, selection)), await import_promises.writeFile(files.json, JSON.stringify(report, null, 2) + `
 `), renderer.portable && !values.full) {
     let snap = selection?.kind === "guide" ? selection.point : void 0;
-    console.log(JSON.stringify({ files, groupContext: context?.slice(0, 12), ...summary(layout), snap, comparison }));
+    console.log(JSON.stringify({
+      files,
+      groupContext: context?.slice(0, SUMMARY_LIMITS.groupContext),
+      ...summary(layout, context),
+      snap,
+      comparison
+    }));
   } else
     console.error(`${import_node_path.basename(input)} · ${width} × ${height} px · ${layout.regions.length} regions · ${prefix}.{png,json${values.html ? ",html" : ""}}`), console.log(JSON.stringify(report));
 }
@@ -2689,10 +3031,21 @@ function fail(err) {
 var import_node_zlib = require("node:zlib");
 var mask = import_node_zlib.inflateSync(Buffer.from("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", "base64")), stride = advance * alphabet.length * maskScale, rgb = (color) => Number.parseInt(color.slice(1), 16);
 function rasterize({ data, width, height }, { u, marks }) {
-  let dark = rgb(ink);
+  let dark = rgb(ink), darkR = dark >> 16, darkG = dark >> 8 & 255, darkB = dark & 255;
   function paint(x, y, color, opacity) {
-    let i = 4 * (y * width + x);
-    data[i] = Math.round((data[i] ?? 0) * (1 - opacity) + (color >> 16) * opacity), data[i + 1] = Math.round((data[i + 1] ?? 0) * (1 - opacity) + (color >> 8 & 255) * opacity), data[i + 2] = Math.round((data[i + 2] ?? 0) * (1 - opacity) + (color & 255) * opacity);
+    let i = 4 * (y * width + x), inv = 1 - opacity;
+    data[i] = Math.round((data[i] ?? 0) * inv + (color >> 16) * opacity), data[i + 1] = Math.round((data[i + 1] ?? 0) * inv + (color >> 8 & 255) * opacity), data[i + 2] = Math.round((data[i + 2] ?? 0) * inv + (color & 255) * opacity);
+  }
+  function paintHaloAndCore(x, y, d, color, alpha, core, thickness) {
+    let reach = 1.25 * thickness + 0.5;
+    if (d >= reach)
+      return;
+    let halo = Math.min(1, reach - d) * 0.45 * alpha, i = 4 * (y * width + x), inv = 1 - halo, r = Math.round((data[i] ?? 0) * inv + darkR * halo), g = Math.round((data[i + 1] ?? 0) * inv + darkG * halo), b = Math.round((data[i + 2] ?? 0) * inv + darkB * halo);
+    if (core && d < thickness / 2 + 0.5) {
+      let ca = Math.min(1, thickness / 2 + 0.5 - d) * alpha, cinv = 1 - ca;
+      r = Math.round(r * cinv + (color >> 16) * ca), g = Math.round(g * cinv + (color >> 8 & 255) * ca), b = Math.round(b * cinv + (color & 255) * ca);
+    }
+    data[i] = r, data[i + 1] = g, data[i + 2] = b;
   }
   function rect(x, y, w, h, color, alpha = 1, radius = 0) {
     for (let j = Math.max(0, Math.round(y));j < Math.min(height, Math.round(y + h)); j++) {
@@ -2702,10 +3055,48 @@ function rasterize({ data, width, height }, { u, marks }) {
     }
   }
   function stroke(x, y, x2, y2, color, alpha = 1, dash = !1, thickness = u) {
+    let reach = 1.25 * thickness + 0.5, dashPeriod = 7 * u, dashOn = 4 * u;
+    if (y === y2) {
+      let xMin = Math.min(x, x2), xMax = Math.max(x, x2);
+      if (xMax === xMin)
+        return;
+      let top = Math.max(0, Math.floor(y - reach)), bottom = Math.min(height, Math.ceil(y + reach)), left = Math.max(0, Math.floor(xMin)), right = Math.min(width, Math.ceil(xMax));
+      for (let j = top;j < bottom; j++) {
+        let d = Math.abs(j + 0.5 - y);
+        if (d >= reach)
+          continue;
+        for (let i = left;i < right; i++) {
+          let along = i + 0.5 - xMin;
+          if (along < 0 || along > xMax - xMin)
+            continue;
+          paintHaloAndCore(i, j, d, color, alpha, !dash || along % dashPeriod < dashOn, thickness);
+        }
+      }
+      return;
+    }
+    if (x === x2) {
+      let yMin = Math.min(y, y2), yMax = Math.max(y, y2);
+      if (yMax === yMin)
+        return;
+      let left = Math.max(0, Math.floor(x - reach)), right = Math.min(width, Math.ceil(x + reach)), top = Math.max(0, Math.floor(yMin)), bottom = Math.min(height, Math.ceil(yMax));
+      for (let j = top;j < bottom; j++) {
+        let along = j + 0.5 - yMin;
+        if (along < 0 || along > yMax - yMin)
+          continue;
+        let on = !dash || along % dashPeriod < dashOn;
+        for (let i = left;i < right; i++) {
+          let d = Math.abs(i + 0.5 - x);
+          if (d >= reach)
+            continue;
+          paintHaloAndCore(i, j, d, color, alpha, on, thickness);
+        }
+      }
+      return;
+    }
     let dx = x2 - x, dy = y2 - y, length = Math.hypot(dx, dy);
     if (!length)
       return;
-    let reach = 1.25 * thickness + 0.5, top = Math.max(0, Math.floor(Math.min(y, y2) - reach)), bottom = Math.min(height, Math.ceil(Math.max(y, y2) + reach)), left = Math.max(0, Math.floor(Math.min(x, x2) - reach)), right = Math.min(width, Math.ceil(Math.max(x, x2) + reach));
+    let top = Math.max(0, Math.floor(Math.min(y, y2) - reach)), bottom = Math.min(height, Math.ceil(Math.max(y, y2) + reach)), left = Math.max(0, Math.floor(Math.min(x, x2) - reach)), right = Math.min(width, Math.ceil(Math.max(x, x2) + reach));
     for (let j = top;j < bottom; j++)
       for (let i = left;i < right; i++) {
         let px = i + 0.5 - x, py = j + 0.5 - y, along = (px * dx + py * dy) / length;
@@ -2714,9 +3105,56 @@ function rasterize({ data, width, height }, { u, marks }) {
         let d = Math.abs(px * dy - py * dx) / length;
         if (d >= reach)
           continue;
-        if (paint(i, j, dark, Math.min(1, reach - d) * 0.45 * alpha), d < thickness / 2 + 0.5 && (!dash || along % (7 * u) < 4 * u))
-          paint(i, j, color, Math.min(1, thickness / 2 + 0.5 - d) * alpha);
+        paintHaloAndCore(i, j, d, color, alpha, !dash || along % dashPeriod < dashOn, thickness);
       }
+  }
+  function gridLayer(size, alpha, thickness) {
+    let color = rgb(cyan), reach = 1.25 * thickness + 0.5, half = Math.ceil(reach), maxGX = Math.floor((width - 1) / size) * size, maxGY = Math.floor((height - 1) / size) * size, denseX = size < 2 * reach, nearestLine = (coord, maxLine) => {
+      if (maxLine < size)
+        return 1 / 0;
+      let line = Math.min(maxLine, Math.max(size, Math.round(coord / size) * size));
+      return Math.abs(coord - line);
+    };
+    for (let y = 0;y < height; y++) {
+      let dy = nearestLine(y + 0.5, maxGY);
+      if (dy < reach || denseX)
+        for (let x = 0;x < width; x++) {
+          let d = Math.min(dy, nearestLine(x + 0.5, maxGX));
+          if (d < reach)
+            paintHaloAndCore(x, y, d, color, alpha, !0, thickness);
+        }
+      else
+        for (let gx = size;gx <= maxGX; gx += size) {
+          let left = Math.max(0, gx - half), right = Math.min(width, gx + half + 1);
+          for (let x = left;x < right; x++) {
+            let dx = Math.abs(x + 0.5 - gx);
+            if (dx < reach)
+              paintHaloAndCore(x, y, dx, color, alpha, !0, thickness);
+          }
+        }
+    }
+  }
+  function outlineBox(l, t, r, b, color, opacity) {
+    rect(l, t, r - l, b - t, color, opacity * 0.08);
+    let reach = 1.25 * u + 0.5, top = Math.max(0, Math.floor(t - reach)), bottom = Math.min(height, Math.ceil(b + reach)), left = Math.max(0, Math.floor(l - reach)), right = Math.min(width, Math.ceil(r + reach)), thinHorizontal = r - l < 2 * reach;
+    for (let j = top;j < bottom; j++) {
+      let py = j + 0.5;
+      if (Math.min(Math.abs(py - t), Math.abs(py - b)) < reach || thinHorizontal)
+        for (let i = left;i < right; i++) {
+          let px = i + 0.5, dTop = px >= l && px <= r ? Math.abs(py - t) : 1 / 0, dBottom = px >= l && px <= r ? Math.abs(py - b) : 1 / 0, dLeft = py >= t && py <= b ? Math.abs(px - l) : 1 / 0, dRight = py >= t && py <= b ? Math.abs(px - r) : 1 / 0, d = Math.min(dTop, dBottom, dLeft, dRight);
+          if (d < reach)
+            paintHaloAndCore(i, j, d, color, opacity, !0, u);
+        }
+      else if (py >= t && py <= b)
+        for (let edgeX of [l, r]) {
+          let eLeft = Math.max(0, Math.floor(edgeX - reach)), eRight = Math.min(width, Math.ceil(edgeX + reach));
+          for (let i = eLeft;i < eRight; i++) {
+            let d = Math.abs(i + 0.5 - edgeX);
+            if (d < reach)
+              paintHaloAndCore(i, j, d, color, opacity, !0, u);
+          }
+        }
+    }
   }
   function label(text, x, y) {
     let cell = advance * u, top = Math.round(y - cellHeight * u / 2), scale = maskScale / u;
@@ -2727,11 +3165,11 @@ function rasterize({ data, width, height }, { u, marks }) {
       let start = glyph * advance * maskScale, left = Math.round(x + (k - text.length / 2) * cell);
       for (let j = 0;j < Math.round(cellHeight * u); j++) {
         let y0 = Math.round(j * scale), y1 = Math.min(cellHeight * maskScale, Math.round((j + 1) * scale));
-        if (top + j < 0 || top + j >= height)
+        if (top + j < 0 || top + j >= height || y1 <= y0)
           continue;
         for (let i = 0;i < Math.round(cell); i++) {
           let x0 = Math.round(i * scale), x1 = Math.min(advance * maskScale, Math.round((i + 1) * scale));
-          if (left + i < 0 || left + i >= width)
+          if (left + i < 0 || left + i >= width || x1 <= x0)
             continue;
           let total = 0;
           for (let row = y0;row < y1; row++)
@@ -2745,32 +3183,25 @@ function rasterize({ data, width, height }, { u, marks }) {
   }
   for (let mark of marks)
     switch (mark.kind) {
-      case "grid": {
-        let { size, alpha } = mark, color = rgb(cyan);
-        for (let x = size;x < width; x += size)
-          stroke(x, 0, x, height, color, alpha, !1, mark.stroke);
-        for (let y = size;y < height; y += size)
-          stroke(0, y, width, y, color, alpha, !1, mark.stroke);
+      case "grid":
+        gridLayer(mark.size, mark.alpha, mark.stroke);
         break;
-      }
-      case "line": {
-        let { x, y, x2, y2, color, dashed } = mark;
-        stroke(x, y, x2, y2, rgb(color), 1, dashed);
+      case "line":
+        stroke(mark.x, mark.y, mark.x2, mark.y2, rgb(mark.color), 1, mark.dashed);
         break;
-      }
-      case "outline": {
-        let { left: l, top: t, right: r, bottom: b } = mark.box, color = rgb(mark.color);
-        rect(l, t, r - l, b - t, color, mark.opacity * 0.08), stroke(l, t, r, t, color, mark.opacity), stroke(r, t, r, b, color, mark.opacity), stroke(l, b, r, b, color, mark.opacity), stroke(l, t, l, b, color, mark.opacity);
+      case "outline":
+        outlineBox(mark.box.left, mark.box.top, mark.box.right, mark.box.bottom, rgb(mark.color), mark.opacity);
         break;
-      }
       case "tag": {
         let { x, y, tw, text, color } = mark;
         rect(x - tw / 2 - u / 2, y - 10.5 * u, tw + u, 21 * u, dark, 1, 4.5 * u), rect(x - tw / 2 + u / 2, y - 9.5 * u, tw - u, 19 * u, rgb(color), 1, 3.5 * u), label(text, x, y);
+        break;
       }
     }
 }
 
 // src/portable.ts
+var MAX_PIXELS = 64000000;
 function png(frame) {
   let { width, height, data } = frame;
   return import_pngjs.PNG.sync.write(Object.assign(new import_pngjs.PNG, { width, height, data }), { deflateLevel: 6 });
@@ -2779,23 +3210,19 @@ run({
   portable: !0,
   async read(path) {
     let bytes = await import_promises2.readFile(path);
-    if (bytes.length < 24 || bytes.toString("hex", 0, 8) !== "89504e470d0a1a0a")
+    if (bytes.length < 24 || bytes.toString("hex", 0, 8) !== "89504e470d0a1a0a" || bytes.toString("ascii", 12, 16) !== "IHDR")
       throw Error("Expected a PNG screenshot. Capture or export the image as PNG.");
-    if (bytes.readUInt32BE(16) * bytes.readUInt32BE(20) > 64000000)
+    let width = bytes.readUInt32BE(16), height = bytes.readUInt32BE(20);
+    if (width === 0 || height === 0)
+      throw Error("Expected a PNG screenshot with non-zero dimensions.");
+    if (width * height > MAX_PIXELS)
       throw Error("Screenshot is too large. Capture the relevant viewport or crop it first.");
-    let image = import_pngjs.PNG.sync.read(bytes), { data } = image;
-    for (let i = 0;i < data.length; i += 4) {
-      let alpha = data.readUInt8(i + 3);
-      if (alpha === 255)
-        continue;
-      for (let j = i;j < i + 3; j++)
-        data[j] = Math.round(255 + (data.readUInt8(j) - 255) * alpha / 255);
-      data[i + 3] = 255;
-    }
-    return image;
+    let image = import_pngjs.PNG.sync.read(bytes);
+    return flattenAlpha(image.data), image;
   },
   async draw(frame, layout, mode, step, selection) {
-    return rasterize(frame, plot(layout, mode, step, selection)), png(frame);
+    let canvas = { width: frame.width, height: frame.height, data: Buffer.from(frame.data) };
+    return rasterize(canvas, plot(layout, mode, step, selection)), png(canvas);
   },
   async viewer(frame) {
     return { source: png(frame), template: `<!doctype html>
@@ -3008,7 +3435,7 @@ run({
           gap: 4px;
           margin-bottom: 6px;
         }
-        #size {
+        #size:not(.focused) {
           display: none;
         }
       }
@@ -3209,13 +3636,14 @@ dealings in this Font Software without prior written authorization
 from Tavmjong Bah. For further information, contact: tavmjong @ free
 . fr.
 */
-(()=>{var Tt={x:["left","right","centerX"],y:["top","bottom","centerY"]},V=4;function jt(t,e){if(e==="centerX")return(t.left+t.right)/2;if(e==="centerY")return(t.top+t.bottom)/2;return t[e]}function tt(t){let e=t.right-t.left,r=t.bottom-t.top;return Math.min(e,r)<=2&&Math.max(e,r)>=24}function zt(t){let e=[];for(let r of["x","y"])for(let o of Tt[r]){let i=t.map((s)=>({box:s,pos:jt(s,o)})).sort((s,f)=>s.pos-f.pos);for(let s=0;s<i.length;){let f=i[s];if(!f)break;let a=s+1;while((i[a]?.pos??1/0)-f.pos<=4)a++;let u=i.slice(s,a);s=a;let h=u.find((c)=>tt(c.box));if(u.length<2&&(!h||o.startsWith("center")))continue;let n=(h??u[Math.floor((u.length-1)/2)]??f).pos;e.push({axis:r,edge:o,at:n,source:h?"divider":"shared",members:u.map(({box:c,pos:x})=>({id:c.id,offset:x-n}))})}}return e.sort((r,o)=>o.members.length-r.members.length)}function Et(t,e,r,o,i){let s=e[r],f=(n)=>r==="x"?e.y>=n.top-o&&e.y<=n.bottom+o:e.x>=n.left-o&&e.x<=n.right+o,a,u=1/0;function h(n,c){let x=Math.abs(s-n.at);if(x>o||x-c>=u)return;u=x-c,a=n}for(let n of i?[]:t.guides){if(n.axis!==r||Math.abs(s-n.at)>o)continue;let c=n.members.find((x)=>{let b=t.regions[x.id-1];return b&&f(b)});h({at:n.at,edge:n.edge,count:n.members.length,source:n.source,offset:c?.offset??0},n.edge.startsWith("center")?0:Math.min(4,o))}for(let n of i?t.boxes:t.regions){if(!f(n))continue;for(let c of[n,..."lines"in n?n.lines??[]:[]]){if(!f(c))continue;for(let x of Tt[r]){let b=x.startsWith("center"),l=jt(c,x);h({at:l,edge:x,source:b?"center":"edge",count:1,offset:0},b?-1:0)}}}return a}function Dt(t,e,r=8,o=!1){let i=Et(t,e,"x",r,o),s=Et(t,e,"y",r,o);return{x:i?.at??e.x,y:s?.at??e.y,snapX:i,snapY:s}}var I=(t)=>t.right-t.left,v=(t)=>t.bottom-t.top;function at(t){return{left:Math.min(...t.map((e)=>e.left)),top:Math.min(...t.map((e)=>e.top)),right:Math.max(...t.map((e)=>e.right)),bottom:Math.max(...t.map((e)=>e.bottom))}}function pt(t){let e=[];for(let r of t)for(let o of["x","y"]){let[i,s,f,a]=o==="x"?["left","right","top","bottom"]:["top","bottom","left","right"],u,h=1/0;for(let n of t){if(n[i]<r[s]||n[a]<=r[f]||n[f]>=r[a])continue;let c=n[i]-r[s];if(c<h)h=c,u=n}if(u)e.push({axis:o,from:r.id,to:u.id,px:h})}return e}function ue(t,e){let r=new Set;return e.map((o)=>{if(!/^[1-9]\\d*(,[1-9]\\d*)+$/.test(o))throw Error("Use --group id,id with at least two region IDs from this screenshot.");return o.split(",").map((i)=>{let s=Number(i),f=t[s-1];if(!f)throw Error(\`Unknown region \${i} in --group. Check --mode ids.\`);if(r.has(s))throw Error(\`Region \${s} appears twice. Use disjoint --group lists.\`);return r.add(s),f})})}function wt({a:t,b:e,axis:r,px:o}){let i=Math.min(v(t.lines?.at(-1)??t),v(e.lines?.[0]??e)),s=Math.max(V,i/5);if(r==="x")return Math.abs(t.top+t.bottom-e.top-e.bottom)/2<=s&&o<=Math.min(i*2.5,(I(t)+I(e))/2);return Math.min(Math.abs(t.left-e.left),Math.abs(t.right-e.right),Math.abs(t.left+t.right-e.left-e.right)/2)<=s&&o<=i*1.75}function Nt(t,e,r){return v(t)*2<=v(e)&&I(t)<I(e)&&Math.abs(t.left-e.left)<=V&&r>=0&&r<=v(e)}function Wt(t,e){return(Math.abs(t.left-e.left)<=V||Math.abs(t.top-e.top)<=V)&&Math.abs(I(t)-I(e))<=V&&Math.abs(v(t)-v(e))<=V}function Xt(t,e){let r=e.flatMap((o)=>{if(I(o)<v(o)*2||v(o)<14)return[];let i;for(let s of t){if(s.lines||v(s)<5||!Nt(s,o,o.top-s.bottom))continue;if(!i||s.bottom>i.bottom)i=s}return i?[{label:i,box:o}]:[]});return r.filter(({label:o,box:i})=>r.some((s)=>s.label!==o&&Wt(s.box,i)&&Math.abs(v(s.label)-v(o))<=V)).map(({label:o,box:i})=>({label:o.id,box:i.id,px:i.top-o.bottom,topToTop:i.top-o.top}))}function me(t){let e=t.filter(({a:o,b:i,axis:s,px:f})=>s==="y"&&!o.lines&&!i.lines&&Nt(o,i,f)),r=e.filter(wt);return e.filter((o)=>wt(o)||r.some(({a:i,b:s})=>Wt(s,o.b)&&Math.abs(v(i)-v(o.a))<=V))}function pe(t,e){let r=[];for(let{from:f,to:a,px:u,axis:h}of e){let n=t[f-1],c=t[a-1];if(n&&c&&!tt(n)&&!tt(c))r.push({a:n,b:c,px:u,axis:h})}let o=new Set,i=[],s=(f,a)=>{let u=[f,a];return i.push(u),o.add(f),o.add(a),u};for(let{a:f,b:a}of me(r))if(!o.has(f)&&!o.has(a))s(f,a);for(let f of["x","y"]){let a=r.filter((c)=>c.axis===f&&!o.has(c.a)&&!o.has(c.b)&&wt(c)),u=new Map;for(let{a:c,b:x,px:b}of a)for(let l of[c,x])u.set(l,Math.min(b,u.get(l)??1/0));let h=new Map,n=f==="x"?"left":"top";a.sort((c,x)=>c.a[n]-x.a[n]);for(let{a:c,b:x,px:b}of a){if(o.has(x))continue;let l=Math.min(u.get(c)??b,u.get(x)??b);if(b>=2*l&&b-l>V)continue;let p=h.get(c);if(p)p.push(x),o.add(x),h.set(x,p);else h.set(x,s(c,x))}}return i}function le(t,e,r){let o=[];for(let s of e){let f=r[s.from-1],a=r[s.to-1];if(!f||!a||tt(f)||tt(a)||t.get(f.id)===t.get(a.id))continue;for(let u of[f.id,a.id]){let h=t.get(u);if(!h)continue;let n=h.inside.find((c)=>c.axis===s.axis&&(u===f.id?c.to===u:c.from===u));if(n&&s.px<n.px)o.push({group:h.id,member:u,inside:n,outside:s})}}let i=(s)=>s.inside.px-s.outside.px;return o.sort((s,f)=>i(f)-i(s))}function Ht(t,e,r){let o=r?ue(t,r):pe(t,e);if(!o.length)return{groups:[],groupGaps:[],closerOutside:[]};let i=o.map((h)=>({...at(h),items:h}));if(!r)i.sort((h,n)=>h.top-n.top||h.left-n.left);let s=i.map(({items:h,...n},c)=>({id:"G"+(c+1),source:r?"specified":"suggested",members:h.map((x)=>x.id),...n,inside:pt(h)})),f=new Map;for(let h of s)for(let n of h.members)f.set(n,h);let a=[...s,...t.filter((h)=>!f.has(h.id))],u=pt(a).filter((h)=>typeof h.from==="string"||typeof h.to==="string");return{groups:s,groupGaps:u,closerOutside:le(f,e,t)}}function N(t,e){return Math.max(Math.abs((t>>16)-(e>>16)),Math.abs((t>>8&255)-(e>>8&255)),Math.abs((t&255)-(e&255)))}function xt(t,e,r){return t.some((o)=>t.filter((i)=>N(i,o)<r).length>=t.length*e)}var vt=Array.from({length:32},(t,e)=>{let r=e*2*Math.PI/32;return{x:Math.cos(r),y:Math.sin(r)}});function de(t,e,r,o,i,s,f){let a=I(t)<e,u=a?s*f+t.left+1:(t.top+1)*f+i,h=a?s*f+t.right-2:(t.bottom-2)*f+i,n=r(u)!==o;if(n===(r(h)!==o))return;let[c,x]=a?["left","right"]:["top","bottom"];if(n)t[c]=t[x]-e;else t[x]=t[c]+e}function ge(t,e,r,o){let i=0,s=vt.length/4;for(let f=1;f<=Math.min(6,o-3);f++){let a=0;for(let u of vt){let h=t(u,f-.75),n=t(u,f+.75),c=N(e,n);if(c>=5&&N(h,e)<c*.3&&N(n,t(u,f+1.6))<c*.35)a++}if(a>s)i=f,s=a}return i>r/3?0:i}function he(t,e,r,o,i,s){let f=I(t),a=v(t),u=Math.min(f,a),h=e/(f*a);if(u<9||Math.abs(f-a)>Math.max(3,Math.max(f,a)*.05)||h<(u>=40?.5:.6)||h>.94)return;let n=(y)=>Math.min(y.left,y.top,i-y.right,s-y.bottom);if(n(t)<5)return;let c=Math.floor((t.left+t.right)/2),x=Math.floor((t.top+t.bottom)/2),b=(y,B)=>N(o(y),r)<N(o(y),o(y+B))?1:0,l={left:t.left-b(x*i+t.left-1,-1),right:t.right+b(x*i+t.right,1),top:t.top-b((t.top-1)*i+c,-i),bottom:t.bottom+b(t.bottom*i+c,i)},p=Math.max(I(l),v(l)),L=Math.abs(I(l)-v(l));if(p<12||L>Math.max(2,p*.05)||L+3>n(l))return;let S=p>=40;if(S&&L)de(l,p,o,r,c,x,i);let{left:C,right:P,top:E,bottom:Z}=l,j=(C+P)/2,U=(E+Z)/2,G=p/2,z=(y,B)=>{let M=Math.floor(j+y.x*(G+B)),k=Math.floor(U+y.y*(G+B));if(M<0||k<0||M>=i||k>=s)return-1;return o(k*i+M)},w=0,R=0,m=0;for(let y of vt){if(z(y,-1.6)===r&&N(z(y,1),r)>=6)w++;if(N(z(y,2),r)>=6)R++;for(let B=3;B<=10;B++)if(z(y,B)===r){m++;break}}if(w<(S?23:29)||R<24||m>=6)return;let d=[o(x*i+C-1),o(x*i+P),o((E-1)*i+c),o(Z*i+c)];if(!xt(d,1,6))return S&&xt(d,.75,6)?l:void 0;let g=ge(z,d[0],G,n(l));return{left:C-g,top:E-g,right:P+g,bottom:Z+g}}function be(t,e,r,o,i,s){let{left:f,top:a,right:u,bottom:h}=t,n=I(t),c=v(t);if(n<12||c<12||n>=i||c>=s||e<.25*n*c)return;if((a===0||h===s)&&(f===0||u===i))return;let x=f+Math.floor(n/2),b=a+Math.floor(c/2),l=[{at:b*i+f,step:-1,tangent:i,room:f,span:c},{at:b*i+u-1,step:1,tangent:i,room:i-u,span:c},{at:a*i+x,step:-i,tangent:1,room:a,span:n},{at:(h-1)*i+x,step:i,tangent:1,room:s-h,span:n}],p=Math.max(1,Math.floor(Math.min(n,c)*.08)),L=Math.min(n,c)>=32&&e>=.62*n*c,S=l.map(({at:w,step:R})=>o(w-R*p)!==r&&o(w)!==r);if(S.filter(Boolean).length>(L?1:0))return;if(!L)for(let{at:w,step:R,tangent:m,span:d}of l){let g=Math.floor(d/4)*m;for(let y of[w-g,w+g])if(o(y)!==r&&o(y-R*(p+1))!==r)return;for(let y=0;y<=p+1;y++){let B=w-R*y;if(o(B)===r)break;if(o(B-g)===r||o(B+g)===r)return}if(e<.62*n*c){let y=Math.floor(d/5)*m;if(o(w-y)!==r||o(w+y)!==r)return;if(Math.min(n,c)<24&&o(w-R)!==r)return}}let C=l.map(({at:w,step:R,tangent:m,room:d})=>{for(let g=Math.min(4,d-1);g>=1;g--){let y=w+R*g;if(g===4&&o(w+R)!==o(y))continue;if(g===3&&N(r,o(w+R))>N(r,o(y))+3)continue;if(N(o(y),o(y+R))>=4&&N(o(y-m),o(y+R-m))>=4&&N(o(y+m),o(y+R+m))>=4)return g}return 0}),P=C.filter((w,R)=>!S[R]);if(P.length===3){if(!P[0]||new Set(P).size!==1)return;C[S.indexOf(!0)]=P[0]}let E=C.filter((w)=>w>0).length>=3,Z=E?C:l.map(({at:w,step:R,room:m})=>{if(m<2)return 0;let d=o(w+R);return N(d,r)<N(d,o(w+R*2))?1:0});if(Z.some((w,R)=>w>l[R].room))return;let j=l.map(({at:w,step:R},m)=>o(w+R*Z[m]));if(E&&!xt(j,.75,12))return;let U=E&&Math.max(n,c)>=Math.min(n,c)*2?2:3,G=[],z=0;for(let[w,{at:R,step:m,tangent:d,span:g,room:y}]of l.entries()){let B=Z[w]+U;if(B>y)continue;let M=R+m*B,k=Math.floor(g/2);for(let Q of[-k,-(k>>1),0,k>>1,k-1])G.push(o(M+Q*d));for(let Q=5;Q<=Math.min(y,18);Q++)if(o(R+Q*m)===r){z++;break}}if(G.length<6||!xt(G,L?.8:.9,9))return;if(G.filter((w)=>N(w,r)<8).length>=G.length*.75&&j.every((w)=>N(w,r)<8))return;if(z>=3){let w=l.filter(({at:R,step:m,tangent:d,span:g},y)=>{let B=R+m*Z[y],M=Math.floor(g/3)*d;return o(B)!==r&&o(B)===o(B-M)&&o(B)===o(B+M)});if(!E||G.filter((R)=>R===r).length<G.length*(w.length>=2?.9:1))return}return{left:f-Z[0],right:u+Z[1],top:a-Z[2],bottom:h+Z[3]}}function xe(t,e,r,o){let i=I(t)>=v(t),s=i?I(t):v(t),f=i?v(t):I(t);if(f<10||s<f*4||(i?t.top===0||t.bottom===o:t.left===0||t.right===r))return[];let a=t.top*r+t.left,u=i?1:r,h=i?r:1,n=(j,U)=>{let G=a+j*u,z=e(G+U*h);return N(e(G-h),z)>=12&&N(e(G+f*h),z)>=12},c=f,x=0,b=s,l=0;for(let j=0;j<f;j++){let U=s,G=0,z=0;for(let w=0;w<s;w++){if(!n(w,j))continue;U=Math.min(U,w),G=w+1,z++}if(z>=s*.9){if(x&&x!==j)return[];c=Math.min(c,j),x=j+1}else{if(G-U>f*1.6)return[];b=Math.min(b,U),l=Math.max(l,G)}}if(!x||!c||x===f||x-c>f*.4||l-b<f*.65||l-b>f*1.6)return[];let p=Math.floor((b+l)/2);for(let j=1;j<f-1;j++)if(!n(p,j))return[];let{left:L,top:S}=t,C=Math.floor((c+x)/2),P=i?L:S,E=P+s,Z=P;while(P>0&&Z-P<x-c&&n(P-Z-1,C))P--;while(E<(i?r:o)&&E-Z-s<x-c&&n(E-Z,C))E++;return i?[{left:P,right:E,top:S+c,bottom:S+x},{...t,left:L+b,right:L+l}]:[{top:P,bottom:E,left:L+c,right:L+x},{...t,top:S+b,bottom:S+l}]}function ye(t,e,r,o,i){for(let s of[!0,!1]){let[f,a,u,h]=s?["left","right","top","bottom"]:["top","bottom","left","right"],n=s?1:r,c=s?r:o,x=s?o:r,b=t.filter((l)=>s?I(l)>v(l):v(l)>I(l)).sort((l,p)=>l[u]-p[u]||l[h]-p[h]||l[f]-p[f]);for(let l=1;l<b.length;l++){let p=b[l-1],L=b[l],S=p[h]-p[u],C=p[a]-L[f];if(p[u]!==L[u]||p[h]!==L[h]||p[u]===0||p[h]===x||C<0||C>S/2||L[a]-p[f]<8*S)continue;let P=p[u]*(s?r:1),E=(w,R)=>e(P+w*n+R*(s?r:1)),Z=Math.floor(S/2),j=E(p[f]+S,-1),U=!0;for(let w=p[f]+Z;w<L[a]-Z;w++)if(N(E(w,Z),j)<8||N(E(w,-1),j)>5||N(E(w,S),j)>5){U=!1;break}if(!U)continue;let G=p[f],z=L[a];if(G>1&&N(E(G-1,Z),E(G,Z))<N(E(G-1,Z),j))G--;if(z<c-1&&N(E(z,Z),E(z-1,Z))<N(E(z,Z),j))z++;i({...p,[f]:G,[a]:z})}}}function Yt(t,e,r,o=[]){let i=new DataView(t.buffer,t.byteOffset,t.byteLength),s=(b)=>i.getUint32(b*4)>>>8,f=new Uint8Array(e*r),a=[],u=[],h=new Map,n=({left:b,top:l,right:p,bottom:L})=>h.set(\`\${b},\${l},\${p},\${L}\`,{left:b,top:l,right:p,bottom:L}),c=(b,l)=>!f[b]&&s(b)===l;function x(b,l){let p=e,L=0,S=r,C=0,P=0;a.push(b);while(a.length){let G=a.pop();if(f[G])continue;let z=Math.floor(G/e),w=z*e,R=G,m=G+1;while(R>w&&c(R-1,l))R--;while(m<w+e&&c(m,l))m++;f.fill(1,R,m),P+=m-R,p=Math.min(p,R-w),L=Math.max(L,m-w),S=Math.min(z,S),C=Math.max(z+1,C);for(let d of[-e,e]){if(R+d<0||m+d>f.length)continue;let g=!1;for(let y=R+d;y<m+d;y++){let B=c(y,l);if(B&&!g)a.push(y);g=B}}}let E=L-p,Z=C-S,j={left:p,top:S,right:L,bottom:C};if(Math.min(E,Z)>=6&&Math.max(E,Z)>=2*Math.min(E,Z)&&P>=.8*E*Z)u.push(j);let U=he(j,P,l,s,e,r)??be(j,P,l,s,e,r);if(U)n(U)}for(let b=0;b<r;b++)for(let l=b*e;l<(b+1)*e-7;l++){if(f[l])continue;let p=s(l);if(s(l+1)===p&&s(l+7)===p)x(l,p)}ye(u,s,e,r,n);for(let b of o){let[l,p]=xe(b,s,e,r);if(!l||!p)continue;n(l);for(let[L,S]of h)if(Math.abs(S.left-p.left)<=2&&Math.abs(S.right-p.right)<=2&&Math.abs(S.top-p.top)<=2&&Math.abs(S.bottom-p.bottom)<=2)h.delete(L);n(p)}return[...h.values()].sort((b,l)=>b.top-l.top||b.left-l.left).map((b,l)=>({id:\`B\${l+1}\`,...b}))}function Me(t,e,r){let o=new Map,i=0,s=0,f=Math.max(1,Math.floor(Math.sqrt(e*r/5e4))),a=Math.min(e,r),u=Math.min(2,Math.floor((a-1)/2)),h=1+a/(8*f);for(let n=u;n<r-u;n+=f)for(let c=u;c<e-u;c+=f){let x=t.getUint32(4*(n*e+c))>>>8,b=Math.min(c,e-1-c,n,r-1-n)<=u+f,l=(o.get(x)??0)+(b?h:1);if(o.set(x,l),l>s)i=x,s=l}return{red:i>>16,green:i>>8&255,blue:i&255}}function Qe(t,e,r){let o=new DataView(t.buffer,t.byteOffset,t.byteLength),{red:i,green:s,blue:f}=Me(o,e,r),a=new Uint8Array(e*r),u=new Uint8Array(a.length);for(let n=0;n<a.length;n++)a[n]=Math.max(Math.abs(o.getUint8(n*4)-i),Math.abs(o.getUint8(n*4+1)-s),Math.abs(o.getUint8(n*4+2)-f));for(let n=0;n<a.length;n++){let c=a[n]??0;if(c>=64)u[n]=1;if(c>=20&&c<128&&n>=e&&n+e<a.length&&n%e>0&&n%e<e-1){let x=a[n-1]??0,b=a[n+1]??0,l=a[n-e]??0,p=a[n+e]??0;if(Math.min(x,b,l,p)<8&&Math.max(x,b,l,p)<128)u[n]=2}}let h=[-e-1,-e,-e+1,-1,1,e-1,e,e+1];for(let n=0;n<u.length;n++){if(u[n]!==2)continue;let c=[n];u[n]=0;for(let x of c)for(let b of h){let l=x+b;if(u[l]!==2)continue;u[l]=0,c.push(l)}for(let x of c)if(c.length>=32||(a[x]??0)>=64)u[x]=1}return u}function Le(t,e,r){let o=[],i=new Set;function s(u){if(I(u)<=2&&v(u)>=24)return!0;if(I(u)<Math.max(8,v(u)))return!1;let h=(x,b,l,p)=>{let L=0;for(let S=0;S<p;S++)if(L=t[b*e+x+l*S]?L+1:0,L>p*.6)return!0;return!1};if(h(u.left,u.top,1,I(u))&&h(u.left,u.bottom-1,1,I(u))&&h(u.left,u.top,e,v(u))&&h(u.right-1,u.top,e,v(u)))return!0;let n=0,c=I(u)*v(u)*.16;for(let x=u.top;x<u.bottom;x++)for(let b=u.left;b<u.right;b++)if(t[x*e+b]!==1&&++n>c)return!1;return!0}function f(u,h,n,c){let x=h;for(let b=h;b<=c;b++){let l=u;if(b<c){while(l<n&&t[b*e+l]!==1)l++;if(l<n)continue}if(b>x)a(u,x,n,b);x=b+1}}function a(u,h,n,c){let x=[],b;for(let p=u;p<n;p++){let L=h,S=c;while(L<c&&t[L*e+p]!==1)L++;if(L===c){b=void 0;continue}while(S>L&&t[(S-1)*e+p]!==1)S--;if(b)b.top=Math.min(b.top,L),b.bottom=Math.max(b.bottom,S),b.right=p+1;else b={left:p,right:p+1,top:L,bottom:S},x.push(b)}let l=[];for(let p of x){let L=l.at(-1),S=Math.max(v(p),L?v(L):0),C=Math.min(48,Math.max(16,S*.65));if(s(p))i.add(p);if(L&&!i.has(p)&&!i.has(L)&&p.left-L.right<C)L.top=Math.min(L.top,p.top),L.bottom=Math.max(L.bottom,p.bottom),L.right=p.right;else l.push(p)}for(let p of l){if(v(p)===1&&(p.top===0||p.bottom===r))continue;if(I(p)*v(p)<20)continue;if(l.length>1&&v(p)>2)f(p.left,p.top,p.right,p.bottom);else o.push(p)}}return f(0,0,e,r),o.sort((u,h)=>u.top-h.top||u.left-h.left),$e(o,i)}function $e(t,e){let r=[],o=t.filter(tt);for(let i of t){let s=!e.has(i)&&r.findLast((f)=>{let a=f.at(-1);if(!a||e.has(a)||a.bottom>i.top)return!1;let u=Math.max(v(i),v(a));return Math.min(v(i),v(a))>=u*.65&&Math.min(I(i),I(a))>u*1.2&&Math.abs(i.left-a.left)<=Math.max(3,u*.15)&&i.top-a.bottom<=u*.85&&!o.some((h)=>h.top>=a.bottom&&h.bottom<=i.top&&h.left<Math.min(a.right,i.right)&&h.right>Math.max(a.left,i.left))});if(s)s.push(i);else r.push([i])}return r.map((i,s)=>({id:s+1,...at(i),...i.length>1?{lines:i}:{}}))}function ke(t,e,r,{left:o,top:i,right:s,bottom:f}){if(![o,i,s,f].every(Number.isInteger)||o<0||i<0||s>e||f>r||o>=s||i>=f)throw RangeError("Focus must be a non-empty rectangle with integer bounds inside the screenshot.");let a=(s-o)*4,u=new Uint8Array(a*(f-i));for(let h=i;h<f;h++){let n=(h*e+o)*4;u.set(t.subarray(n,n+a),(h-i)*a)}return u}function Ft(t,e,r,o,i){let s=i?ke(t,e,r,i):t,f=i?I(i):e,a=i?v(i):r,u=Le(Qe(s,f,a),f,a),h=Yt(s,f,a,u);if(i){let c=(x)=>{x.left+=i.left,x.right+=i.left,x.top+=i.top,x.bottom+=i.top};for(let x of u)c(x),x.lines?.forEach(c);h.forEach(c)}let n=pt(u);return{width:e,height:r,...i?{focus:i}:{},regions:u,boxes:h,labelGaps:Xt(u,h),guides:zt(u),gaps:n,...Ht(u,n,o)}}var Be={x:["left","right","top","bottom"],y:["top","bottom","left","right"]},Vt=({left:t,top:e,right:r,bottom:o})=>\`\${t},\${e},\${r},\${o}\`,yt=(t)=>I(t)*v(t);function Se(t,e){return t.left<=e.left&&t.top<=e.top&&t.right>=e.right&&t.bottom>=e.bottom&&yt(t)>yt(e)}function we(t,e){return tt(t)&&(e==="x"?v(t)>I(t):I(t)>v(t))}function Gt({groups:t,regions:e,boxes:r}){let o=[];if(!t.length)return o;let i=new Map(e.map((a)=>[a.id,a])),s=new Map(e.map((a)=>[a.id,Vt(a)])),f=r.toSorted((a,u)=>yt(a)-yt(u)||a.id.localeCompare(u.id));for(let a of t){let u=new Set(a.members),h=a.members.map((x)=>i.get(x)).filter((x)=>!!x);if(h.length<2||h.length!==a.members.length||h.some(tt))continue;let n=f.filter((x)=>Se(x,a)),c=new Set(n.map(Vt));for(let x of["x","y"]){let[b,l,p,L]=Be[x],S=h.toSorted((U,G)=>U[b]-G[b]),C=-1/0,P=1/0;for(let U of S)C=Math.max(C,U[p]),P=Math.min(P,U[L]);if(C>=P||S.some((U,G)=>G>0&&U[b]<S[G-1][l]))continue;let E=e.filter((U)=>!u.has(U.id)&&!c.has(s.get(U.id))&&U[p]<P&&U[L]>C),Z=[],j=[];for(let U of E)(we(U,x)?Z:j).push(U);for(let U of["before","after"]){let G=U==="before",z=G?S[0]:S.at(-2),w=G?S[1]:S.at(-1),R={axis:x,from:z.id,to:w.id,px:w[b]-z[l]};if(R.px>0&&E.some((A)=>A[b]<w[b]&&A[l]>z[l]))continue;let m=G?z:w,d,g=1/0;for(let A of j){if(G?A[b]>=m[b]:A[l]<=m[l])continue;let O=G?m[b]-A[l]:A[b]-m[l];if(O<0){d=void 0;break}if(O===g)d=void 0;if(O<g)d=A,g=O}if(!d)continue;let y=G?d:m,B=G?m:d,M=Z.find((A)=>A[b]>=y[l]&&A[l]<=B[b]&&A[p]<=Math.max(C,d[p])&&A[L]>=Math.min(P,d[L])),k=n.find((A)=>G?d[l]<=A[b]:d[b]>=A[l]),Q={};if(M)Q.divider=M.id;if(k)Q.surface=k.id;o.push({group:a.id,side:U,inside:R,outside:{axis:x,from:y.id,to:B.id,px:g},...M||k?{evidence:Q}:{}})}}}return o}var ft={advance:1233,midpoint:746,glyphs:{"0":"M492 745Q492 798 528 834Q564 870 616 870Q669 870 705 834Q741 798 741 745Q741 693 705 657Q669 621 616 621Q564 621 528 656.5Q492 692 492 745ZM616 1270Q514 1270 467 1145Q420 1020 420 745Q420 471 467 346Q514 221 616 221Q719 221 766 346Q813 471 813 745Q813 1020 766 1145Q719 1270 616 1270ZM123 745Q123 1133 246 1326.5Q369 1520 616 1520Q864 1520 987 1327Q1110 1134 1110 745Q1110 357 987 164Q864 -29 616 -29Q369 -29 246 164.5Q123 358 123 745Z","1":"M188 260L518 260L518 1229L211 1153L211 1419L520 1493L805 1493L805 260L1135 260L1135 0L188 0Z","2":"M434 260L1063 260L1063 0L115 0L115 252L275 422Q560 725 621 795Q696 881 729 947.5Q762 1014 762 1079Q762 1179 701.5 1233.5Q641 1288 530 1288Q451 1288 352.5 1256.5Q254 1225 147 1165L147 1440Q254 1479 356.5 1499.5Q459 1520 553 1520Q790 1520 925.5 1409.5Q1061 1299 1061 1108Q1061 1020 1031.5 943Q1002 866 930 772Q877 704 639 466Q510 337 434 260Z","3":"M549 668L391 668L391 928L549 928Q659 928 719.5 971.5Q780 1015 780 1094Q780 1177 719.5 1223.5Q659 1270 549 1270Q465 1270 369 1249Q273 1228 170 1188L170 1456Q273 1487 373 1503.5Q473 1520 565 1520Q801 1520 933 1417Q1065 1314 1065 1133Q1065 1000 989 915.5Q913 831 772 805Q932 777 1016 677.5Q1100 578 1100 416Q1100 199 961 85Q822 -29 557 -29Q444 -29 334.5 -10Q225 9 125 45L125 319Q219 272 328 247.5Q437 223 557 223Q677 223 747 278.5Q817 334 817 428Q817 543 747 605.5Q677 668 549 668Z","4":"M694 1165L317 575L694 575ZM668 1493L977 1493L977 575L1141 575L1141 322L977 322L977 0L694 0L694 322L102 322L102 608Z","5":"M193 1493L1004 1493L1004 1233L432 1233L432 956Q468 970 509 976.5Q550 983 596 983Q818 983 956 843Q1094 703 1094 479Q1094 244 944.5 107.5Q795 -29 537 -29Q441 -29 343 -13Q245 3 143 35L143 301Q226 260 313.5 239.5Q401 219 489 219Q645 219 726 285.5Q807 352 807 479Q807 596 726.5 666.5Q646 737 512 737Q433 737 353.5 717.5Q274 698 193 659Z","6":"M643 748Q547 748 496.5 678.5Q446 609 446 477Q446 346 496.5 276.5Q547 207 643 207Q739 207 790.5 276.5Q842 346 842 477Q842 608 790.5 678Q739 748 643 748ZM1030 1458L1030 1190Q951 1235 878.5 1257.5Q806 1280 739 1280Q579 1280 495.5 1172.5Q412 1065 408 855Q455 920 528 952.5Q601 985 700 985Q902 985 1012 857.5Q1122 730 1122 496Q1122 245 998.5 107Q875 -31 651 -31Q378 -31 254.5 152Q131 335 131 743Q131 1131 282 1324.5Q433 1518 735 1518Q805 1518 879.5 1503Q954 1488 1030 1458Z","7":"M135 1493L1079 1493L1079 1284L573 0L272 0L758 1233L135 1233Z","8":"M616 666Q517 666 456 603.5Q395 541 395 438Q395 335 456 272Q517 209 616 209Q715 209 776.5 273Q838 337 838 438Q838 541 777 603.5Q716 666 616 666ZM397 791Q284 830 225 913.5Q166 997 166 1118Q166 1304 287 1412Q408 1520 616 1520Q825 1520 946 1412Q1067 1304 1067 1118Q1067 998 1009 914.5Q951 831 840 791Q964 753 1034 655Q1104 557 1104 420Q1104 205 977 88Q850 -29 616 -29Q383 -29 256 88Q129 205 129 420Q129 558 200 656Q271 754 397 791ZM428 1094Q428 1006 478.5 954.5Q529 903 616 903Q704 903 754.5 954.5Q805 1006 805 1094Q805 1181 754.5 1231.5Q704 1282 616 1282Q530 1282 479 1231Q428 1180 428 1094Z","9":"M203 20L203 289Q282 243 354.5 221Q427 199 494 199Q653 199 736.5 305.5Q820 412 825 624Q778 559 705 526.5Q632 494 532 494Q331 494 221 621.5Q111 749 111 983Q111 1233 234 1370Q357 1507 582 1507Q855 1507 978.5 1324.5Q1102 1142 1102 735Q1102 348 951 154.5Q800 -39 498 -39Q428 -39 353.5 -24Q279 -9 203 20ZM590 741Q685 741 735.5 810.5Q786 880 786 1012Q786 1143 735.5 1212.5Q685 1282 590 1282Q494 1282 442.5 1212.5Q391 1143 391 1012Q391 881 442.5 811Q494 741 590 741Z",".":"M449 367L782 367L782 0L449 0Z","+":"M735 1192L735 762L1165 762L1165 524L735 524L735 92L498 92L498 524L66 524L66 762L498 762L498 1192Z","-":"M301 735L932 735L932 444L301 444Z",x:"M1145 1120L768 584L1178 0L836 0L616 377L397 0L55 0L469 584L88 1120L430 1120L616 786L803 1120Z",y:"M711 -121Q652 -279 569.5 -351.5Q487 -424 369 -424L127 -424L127 -201L246 -201Q336 -201 378 -170.5Q420 -140 463 -29L485 31L59 1120L367 1120L623 393L868 1120L1176 1120Z",p:"M442 158L442 -426L150 -426L150 1120L442 1120L442 952Q488 1049 563 1098Q638 1147 739 1147Q931 1147 1037 993Q1143 839 1143 559Q1143 275 1035.5 123Q928 -29 729 -29Q639 -29 567.5 17.5Q496 64 442 158ZM850 561Q850 723 796 815Q742 907 647 907Q552 907 497 815Q442 723 442 561Q442 399 497 307Q552 215 647 215Q742 215 796 307Q850 399 850 561Z",G:"M872 270L872 555L670 555L670 803L1130 803L1130 119Q1045 46 942.5 8.5Q840 -29 723 -29Q433 -29 275 172.5Q117 374 117 745Q117 1122 276.5 1321Q436 1520 737 1520Q827 1520 914 1494.5Q1001 1469 1077 1421L1077 1094Q1015 1174 934.5 1214.5Q854 1255 758 1255Q590 1255 507 1128.5Q424 1002 424 745Q424 496 504 366Q584 236 737 236Q783 236 817 244.5Q851 253 872 270Z","·":"M449 895L782 895L782 530L449 530Z",B:"M410 678L410 236L606 236Q747 236 803.5 284Q860 332 860 451Q860 572 801 625Q742 678 606 678ZM410 1260L410 913L606 913Q718 913 765.5 953Q813 993 813 1085Q813 1177 764.5 1218.5Q716 1260 606 1260ZM125 1495L606 1495Q855 1495 980.5 1400.5Q1106 1306 1106 1118Q1106 974 1032 893Q958 812 815 799Q986 782 1072.5 684Q1159 586 1159 410Q1159 194 1029 97Q899 0 606 0L125 0Z"}};var Mt=9;var Kt=5,Ke=Object.keys(ft.glyphs).join(""),Ge=ft.glyphs;function qt(t,e,r,o){let i=e-t.length*Mt*o/2,s=Mt*o/ft.advance,f=Array.from(t,(a,u)=>a===" "?"":\`<path transform="translate(\${u*ft.advance})" d="\${Ge[a]}"/>\`).join("");return\`<g transform="translate(\${i} \${r+ft.midpoint*s}) scale(\${s} \${-s})"><title>\${t}</title>\${f}</g>\`}var _t=["spacing","groups","guides","ids","boxes","grid","original"],T="#60f5e1",K="#ffbc79",lt="#101929",dt=(t,e,r)=>Math.min(Math.max(t,e),r);function Jt(t,e,r){let o=r>0?"+"+r:String(r);return t+" "+e+(r?" "+o:"")}function Qt(t,e){return{x:Math.max(0,e.left-t.right,t.left-e.right),y:Math.max(0,e.top-t.bottom,t.top-e.bottom),left:e.left-t.left,top:e.top-t.top}}function te(t,e){let r=(o,i)=>o.left>=i.left&&o.right<=i.right&&o.top>=i.top&&o.bottom<=i.bottom;if(r(e,t))return{outer:t,inner:e};if(r(t,e))return{outer:e,inner:t}}function Rt(t){if(t?.kind!=="regions"||!t.b)return;let{a:e,b:r}=t,{x:o,y:i,left:s,top:f}=Qt(e,r),a=r.right-e.right,u=r.bottom-e.bottom,h=te(e,r);return{from:e.id,to:r.id,gap:{x:o,y:i},insets:h?{outer:h.outer.id,inner:h.inner.id,left:Math.abs(s),top:Math.abs(f),right:Math.abs(a),bottom:Math.abs(u)}:void 0,delta:{left:s,top:f,right:a,bottom:u,centerX:(s+a)/2,centerY:(f+u)/2}}}function Re(t,e,r,o,i){let{width:s,height:f,regions:a,gaps:u,guides:h}=t,n=dt(s/(i??1e3),.9,Math.min(Kt,s/420)),c=i!==void 0&&i<590,x=[],b=[],l=(m)=>(m.length*Mt+(c?8:12))*n;function p(m,d,g,y,B,M=!1){x.push({kind:"line",x:m,y:d,x2:g,y2:y,color:B,dashed:M})}function L(m,d,g,y,B){if(c)g=g.replace(/ px$/,"").replace(/^x /,"");let M=l(g);m=dt(m,M/2+n,s-M/2-n),d=dt(d,11*n,f-11*n),b.push({kind:"tag",x:m,y:d,tw:M,text:g,color:y,group:B})}function S(m,d,g,y){p(m,g,d,g,y);for(let B of[m,d])p(B,g-5*n,B,g+5*n,y);L((m+d)/2,g+(d-m<(c?40:62)*n?17*n:0),\`\${d-m} px\`,y)}function C(m,d,g,y=-1,B=(m+d)/2,M=K){let k=(m+d)/2,Q=g+y*(c?25:41)*n;p(g,m,g,d,M);for(let A of[m,d])p(g-5*n,A,g+5*n,A,M);p(g,k,g+y*10*n,B,M),p(g+y*10*n,B,Q,B,M),L(Q,B,\`\${d-m} px\`,M)}function P(m,d,g){x.push({kind:"outline",box:m,color:d,opacity:g})}function E(m){if(r<=0)return;let d=r*4;while(d<60*n)d*=2;for(let g of[r,d]){let y=Math.min(n,g/7),B=(g===r?.16:.36)*(m?1:.46);x.push({kind:"grid",size:g,stroke:y,alpha:B})}if(m){for(let g=d;g<s-12*n;g+=d)L(g,12*n,String(g),T);for(let g=d;g<f-8*n;g+=d)L(18*n,g,String(g),T)}}function Z(){let m=at(a);for(let M of["left","right"]){let k=h.find((Q)=>Q.edge===M&&Math.abs(Q.at-m[M])<=V);if(k)m[M]=k.at}let g=a.find((M)=>v(M)<=2&&I(M)>=.8*I(m))?.top??Math.max(12*n,m.top-18*n);if(p(m.left,0,m.left,f,T,!0),p(m.right,0,m.right,f,T,!0),m.left>54*n)S(0,m.left,g,T);if(s-m.right>54*n)S(m.right,s,g,T);if(I(m)>85*n)S(m.left,m.right,g,T);let y=m.left-(c?12:22)*n,B=-1/0;for(let M of u){let k=a[M.from-1],Q=a[M.to-1];if(!k||!Q||M.axis!=="y"||Math.abs(k.left-m.left)>V||M.px<=0)continue;let A=(k.bottom+Q.top)/2,O=Math.max(A,B+23*n);if(O>=g)O=Math.max(O,g+23*n);if(Math.abs(O-g)<22*n||O-A>17*n)continue;if(y>=(c?42:60)*n)p(y,k.bottom,k.left,k.bottom,K,!0),p(y,Q.top,Q.left,Q.top,K,!0),C(k.bottom,Q.top,y,-1,O);else if(M.px>21*n)C(k.bottom,Q.top,Math.max(k.left,Q.left)+8*n,1,O);else continue;B=O}for(let M of u){let k=a[M.from-1],Q=a[M.to-1];if(!k||!Q||M.axis!=="x"||M.px<=0)continue;if(Math.min(v(k),v(Q))<(c?18:22)*n)continue;let A=Math.round((Math.max(k.top,Q.top)+Math.min(k.bottom,Q.bottom))/2);if(Math.abs(A-g)<22*n)continue;p(k.right,k.top,k.right,k.bottom,K,!0),p(Q.left,Q.top,Q.left,Q.bottom,K,!0),S(k.right,Q.left,A,K)}}function j(){for(let Q of a)P(Q,T,.38);let m=h.find((Q)=>Q.edge==="left"),d=h.find((Q)=>Q.edge==="right"),g=h.find((Q)=>Q.edge==="centerX"&&Q.members.length>=2),y=h.filter((Q)=>Q.edge==="left"||Q.edge==="right");for(let Q of y.slice(0,12))p(Q.at,0,Q.at,f,T,!0);if(g)p(g.at,0,g.at,f,T,!0),L(g.at,15*n,\`x \${g.at}\`,T);if(d)L(d.at,f-15*n,\`x \${d.at}\`,T);if(!m||m.members.length<2){let Q=h.find((O)=>O.edge==="top"&&O.members.length>1)??h.find((O)=>O.axis==="y"&&O.members.length>1);if(!Q)return;p(0,Q.at,s,Q.at,T,!0);let A=Q.at>27*n;for(let{id:O,offset:F}of Q.members){let X=a[O-1];if(!X)continue;let q=F?K:T,Y=(X.left+X.right)/2,rt=Q.at+F,mt=Q.at+(A?-15:15)*n;P(X,q,.95),p(Y,rt,Y,mt,q),L(Y,mt,Jt("y",rt,F),q)}return}let B=m.at>=(c?62:89)*n?-1:1,M=-1/0,k=-1/0;for(let Q of a){let A=m.members.find((bt)=>bt.id===Q.id);if(!A)continue;let{offset:O}=A,F=O?K:T;P(Q,F,.95);let X=h.find((bt)=>bt.edge==="top"&&bt.members.some((ce)=>ce.id===Q.id))?.at??Q.top,q=Math.max(X,k+23*n);if(X>=11*n&&q-X<=14*n&&q<f-34*n)p(Q.left,X,s-59*n,X,T,!0),p(s-59*n,X,s-31*n,q,T),L(s-31*n,q,\`y \${X}\`,T),k=q;let Y=B<0?(Q.top+Q.bottom)/2:Q.top,rt=Math.max(B<0?Y:Y-12*n,M+23*n);if(rt-Y>17*n)continue;let mt=m.at+B*(c?36:59)*n;p(mt,rt,Q.left,Y,F),L(mt,rt,Jt("x",Q.left,O),F),M=rt}}function U(m){for(let d of m){P(d,T,.95);let g=String(d.id),y=typeof d.id==="string",B=y&&I(d)>100*n&&v(d)>55*n,M=y&&Math.min(I(d),v(d))<12*n&&Math.max(I(d),v(d))>90*n,k=B||M&&v(d)>I(d)?d.top:(d.top+d.bottom)/2,Q=l(g)/2,A=B||M&&I(d)>v(d),O=A?d.left+Q:(d.left+d.right)/2;if(A&&b.some((F)=>Math.abs(O-F.x)<Q+F.tw/2+n&&Math.abs(k-F.y)<22*n))O=d.right-Q;L(O,k,g,T)}}function G(m){let{inside:d}=m,y=d.length>0&&d.length<=4&&d.every((X)=>X.axis===d[0]?.axis)?d.map((X)=>X.px).join("·")+(c?"":" px"):"",B=l(m.id),M=y?l(y):0,k=B+(M?M+2*n:0),Q=dt((m.top+m.bottom)/2,11*n,f-11*n),A=[{x:m.left-k-9*n,y:Q},{x:m.right+9*n,y:Q},{x:m.right-k-4*n,y:m.top+8*n},{x:m.left+4*n,y:m.top-13*n},{x:m.left+4*n,y:m.bottom+13*n}],{x:O,y:F}=A.find(({x:X,y:q})=>X>=n&&X+k<=s-n&&q>=11*n&&q<=f-11*n&&!a.some((Y)=>Y.bottom-Y.top>2&&Y.top<q+10*n&&Y.bottom>q-10*n&&Y.left<X+k&&Y.right>X)&&!b.some((Y)=>Math.abs(Y.y-q)<22*n&&Y.x-Y.tw/2<X+k&&Y.x+Y.tw/2>X))??{x:dt(m.left+4*n,n,s-k-n),y:m.top+13*n};if(O+k<m.left)p(O+k,F,m.left,F,T);if(O>m.right)p(m.right,F,O,F,T);if(L(O+B/2,F,m.id,T,m.id),y)L(O+k-M/2,F,y,K,m.id)}function z(){for(let d of t.groups){P(d,T,.95);for(let g of d.members){let y=a[g-1];if(y)P(y,T,.38)}for(let g of d.inside){let y=a[g.from-1],B=a[g.to-1];if(!y||!B)continue;if(g.axis==="x"){let M=(Math.max(y.top,B.top)+Math.min(y.bottom,B.bottom))/2;p(y.right,M,B.left,M,K);for(let k of[y.right,B.left])p(k,M-3*n,k,M+3*n,K)}else{let M=(Math.max(y.left,B.left)+Math.min(y.right,B.right))/2;p(M,y.bottom,M,B.top,K);for(let k of[y.bottom,B.top])p(M-3*n,k,M+3*n,k,K)}}G(d)}let m=new Set;for(let{inside:d,outside:g}of t.closerOutside){let y=g.axis+g.from;if(d.px-g.px<=V||m.has(y))continue;let B=a[g.from-1],M=a[g.to-1];if(!B||!M)continue;let k="#d6b6ff";if(g.axis==="y"){let Q=Math.min(B.left,M.left)-7*n;if(Q<(c?24:52)*n)continue;C(B.bottom,M.top,Q,-1,void 0,k)}else{let Q=Math.min(B.top,M.top)-30*n;if(Q<11*n)continue;S(B.right,M.left,Q,k)}m.add(y)}}function w(m,d){let{x:g,y,snapX:B,snapY:M}=m,k=!B&&!M;if(B||d&&k){if(p(g,0,g,f,T,!0),d)L(g,y>f/2?18*n:f-18*n,\`x \${g}\`,T)}if(M||d&&k){if(p(0,y,s,y,K,!0),d)L(g>s/2?32*n:s-32*n,y,\`y \${y}\`,K)}}function R(m){if(m.kind==="guide")return w(m.point,!0);if(m.kind==="ruler"){w(m.a,!1),w(m.b,!1);let M=Math.min(m.a.x,m.b.x),k=Math.max(m.a.x,m.b.x),Q=Math.min(m.a.y,m.b.y),A=Math.max(m.a.y,m.b.y);if(k>M)S(M,k,m.a.y,T);if(A>Q)C(Q,A,m.b.x,m.b.x<60*n?1:-1);return}let{a:d,b:g}=m;if(P(d,T,1),p(d.left,0,d.left,f,T,!0),p(0,d.top,s,d.top,T,!0),!g)return;P(g,K,1);let y=te(d,g);if(y){let{inner:M,outer:k}=y,Q=(M.left+M.right)/2,A=(M.top+M.bottom)/2;if(M.left>k.left)S(k.left,M.left,A,T);if(M.right<k.right)S(M.right,k.right,A,T);let O=Q<60*n?1:-1;if(M.top>k.top)C(k.top,M.top,Q,O);if(M.bottom<k.bottom)C(M.bottom,k.bottom,Q,O);return}let B=Qt(d,g);if(B.x)S(Math.min(d.right,g.right),Math.max(d.left,g.left),Math.round((Math.max(d.top,g.top)+Math.min(d.bottom,g.bottom))/2),T);if(B.y){let M=Math.min(d.left,g.left);C(Math.min(d.bottom,g.bottom),Math.max(d.top,g.top),M,M<60*n?1:-1)}}if(e!=="original"){if(e==="spacing"||e==="grid")E(e==="grid");if(!o||o.kind==="regions"&&!o.b){if(e==="ids")U(a);if(e==="boxes"){U(t.boxes);for(let m of t.labelGaps){let d=a[m.label-1],g=t.boxes.find((y)=>y.id===m.box);if(!g||!d||g.right-d.right<100*n||m.px<2)continue;C(d.bottom,g.top,g.right-16*n)}}if(e==="groups")z()}if(o)R(o);else if(a.length&&e==="spacing")Z();else if(e==="guides")j()}return{u:n,marks:x.concat(b)}}function It(t,e,r,o,i){let{width:s,height:f}=t,{u:a,marks:u}=Re(t,e,r,o,i),h=u.map((n)=>{switch(n.kind){case"grid":{let{size:c,stroke:x,alpha:b}=n;return\`<defs><pattern id="g\${c}" width="\${c}" height="\${c}" patternUnits="userSpaceOnUse">
-          <path d="M0 \${c}V0H\${c}" fill="none" stroke="\${lt}" stroke-width="\${3*x}" opacity="\${b}"/>
-          <path d="M0 \${c}V0H\${c}" fill="none" stroke="\${T}" stroke-width="\${1.5*x}" opacity="\${b}"/>
-        </pattern></defs><rect width="\${s}" height="\${f}" fill="url(#g\${c})"/>\`}case"line":{let{x:c,y:x,x2:b,y2:l,color:p,dashed:L}=n,S=\`M\${c} \${x}L\${b} \${l}\`,C=L?\` stroke-dasharray="\${4*a} \${3*a}" opacity=".82"\`:"";return\`<path d="\${S}" stroke="\${lt}" stroke-width="\${2.5*a}" opacity=".45"/>
-          <path d="\${S}" stroke="\${p}" stroke-width="\${a}"\${C}/>\`}case"outline":{let{box:c,color:x,opacity:b}=n,l=\`x="\${c.left}" y="\${c.top}" width="\${I(c)}" height="\${v(c)}"\`;return\`<g opacity="\${b}"><rect \${l} fill="none" stroke="\${lt}" stroke-width="\${2*a}"/>
-          <rect \${l} fill="\${x}" fill-opacity=".08" stroke="\${x}" stroke-width="\${a}"/></g>\`}case"tag":{let{x:c,y:x,tw:b,color:l,text:p,group:L}=n;return\`<rect\${L?\` data-group="\${L}"\`:""} x="\${c-b/2}" y="\${x-10*a}" width="\${b}" height="\${20*a}" rx="\${4*a}" fill="\${l}" stroke="\${lt}" stroke-width="\${a}"/>
-          <g fill="\${lt}">\${qt(p,c,x,a)}</g>\`}}});return\`<svg xmlns="http://www.w3.org/2000/svg" width="\${s}" height="\${f}" viewBox="0 0 \${s} \${f}">\${h.join("")}</svg>\`}function J(t,e){let r=document.querySelector(t+"#"+e);if(!r)throw Error("Missing "+e);return r}var _=J("div","stage"),At=J("img","image"),Ie=J("div","layer"),it=J("div","hover"),ct=J("span","status"),Ae=J("span","size"),ut=J("select","step"),ee=J("button","clear"),Pt=J("button","snap"),$t=J("div","snap-x"),kt=J("div","snap-y"),Lt=J("input","file"),ne=document.querySelectorAll("[data-mode]"),{layout:D,mode:W,step:nt,selection:H}=window.initial,et,Bt=!0,oe="screenshot",ht,Ct=(t)=>t>0?"+"+t:String(t),gt=(t)=>typeof t==="number"?"#"+t:t;function re(t){function e(r,o){if(!o)return;let i=o.edge.startsWith("center")?"center":o.edge+" edge",s=o.count>1?\`\${o.count} \${i}s\`:i,f=o.offset?\` (\${Ct(o.offset)} px)\`:"";return\`\${r} \${o.at} · \${s}\${f}\`}return[e("x",t.snapX),e("y",t.snapY)].filter(Boolean).join("   /   ")||\`Free · x \${t.x} · y \${t.y} px\`}function Ot(){if(W==="original")return"Original screenshot";if(H?.kind==="guide")return re(H.point);if(H?.kind==="ruler"){let{a:t,b:e}=H;return\`Horizontal \${Math.abs(e.x-t.x)} px · Vertical \${Math.abs(e.y-t.y)} px\`}if(H?.kind==="regions"){let{a:t,b:e}=H;if(!e){if("members"in t)return\`\${t.id} · Regions \${t.members.join(", ")} · Select another group or region\`;return\`\${gt(t.id)} · x \${t.left}, y \${t.top} · \${I(t)} × \${v(t)} px · Pick a second region\`}let r=Rt(H)?.insets;if(r){let{inner:i,outer:s,left:f,top:a,right:u,bottom:h}=r;return\`\${gt(i)} inside \${gt(s)} · Left \${f} px · Top \${a} px · Right \${u} px · Bottom \${h} px\`}let o=Qt(t,e);return[\`\${gt(t.id)} → \${gt(e.id)}\`,o.x&&\`Horizontal gap \${o.x} px\`,o.y&&\`Vertical gap \${o.y} px\`,\`Left \${Ct(o.left)} px\`,\`Top \${Ct(o.top)} px\`].filter(Boolean).join(" · ")}if(W==="boxes")return D.boxes.length?"Select two boxes to compare their edges. Click inside a smaller box to select it.":"No distinct flat fills found. Try IDs or drag to measure.";if(!D.regions.length)return"No distinct regions found. Drag to measure.";if(W==="groups"){let t=D.groups[0];if(!t)return"No clear groups found. Use IDs to inspect individual regions.";let e=D.groups.length;ht??=Gt(D);let r=ht.find((o)=>o.evidence)??ht[0];if(r){let{group:o,side:i,inside:s,outside:f,evidence:a}=r,u=[a?.divider&&"rule #"+a.divider,a?.surface&&"enclosure "+a.surface].filter(Boolean);return[o,s.px+" px inside",f.px+" px "+i,...u].join(" · ")}return\`\${e} \${t.source} group\${e===1?"":"s"} · Amber shows internal gaps. Select two units to compare.\`}if(W==="guides")return"Click to pin a guide. Drag between edges to measure.";if(W==="ids")return"Numbers match the JSON region IDs. Select two to compare.";if(W==="grid")return"Drag to measure. Grid starts at the top left.";return"Select two regions to compare, or drag to measure."}function st(){for(let r of ne)r.setAttribute("aria-pressed",String(W===r.dataset.mode));_.classList.toggle("clean",W==="original"),it.hidden=$t.hidden=kt.hidden=!0,Pt.disabled=W==="original",Pt.setAttribute("aria-pressed",String(Bt)),ut.disabled=W!=="spacing"&&W!=="grid",ee.hidden=!H;let{focus:t}=D,e=t?\` · Focus \${t.left},\${t.top} to \${t.right},\${t.bottom}\`:"";Ae.textContent=\`\${D.width} × \${D.height} px\${e}\`,ut.value=String(nt),ct.textContent=Ot(),Ie.innerHTML=It(D,W,nt,H,_.clientWidth)}function ot(){H=et=void 0,st()}if(![...ut.options].some((t)=>Number(t.value)===nt))ut.add(new Option(nt+" px",String(nt)));ut.onchange=()=>{if(nt=Number(ut.value),W==="grid"&&!nt)W="spacing";st()};for(let t of ne)t.onclick=()=>{if(W=_t.find((e)=>t.dataset.mode===e)??"spacing",W==="grid"&&!nt)nt=64;ot()};ee.onclick=ot;Pt.onclick=()=>{Bt=!Bt,ot()};document.onkeydown=(t)=>{if(t.key==="Escape")ot()};function Zt(t){let e=_.getBoundingClientRect(),r=(o,i)=>Math.round(Math.max(0,Math.min(1,o))*i);return{x:r((t.clientX-e.left)/e.width,D.width),y:r((t.clientY-e.top)/e.height,D.height)}}function ie(t,e){let r=2*D.width/_.clientWidth,o=(i)=>t.x>=i.left-r&&t.x<i.right+r&&t.y>=i.top-r&&t.y<i.bottom+r;if(W==="boxes"){let i=(s)=>I(s)*v(s);return D.boxes.filter(o).sort((s,f)=>i(s)-i(f))[0]}if(W==="groups"){let i=document.elementFromPoint(e.clientX,e.clientY)?.getAttribute("data-group"),s=i?D.groups.find((f)=>f.id===i):D.groups.find(o);if(s)return s}return D.regions.find(o)}function St(t,e){let r=Math.max(V,Math.min(12,6*D.width/_.clientWidth));return Bt&&!e.altKey?Dt(D,t,r,W==="boxes"):t}function se(t,e){if(!et||Math.hypot(et.x-e.x,et.y-e.y)<=2*D.width/_.clientWidth)return!1;return H={kind:"ruler",a:St(et,t),b:St(e,t)},!0}_.onpointerdown=(t)=>{if(W==="original"||t.button!==0||!t.isPrimary)return;et=Zt(t),_.setPointerCapture(t.pointerId)};_.onpointermove=(t)=>{if(W==="original"||!t.isPrimary)return;let e=Zt(t);if(et){if(se(t,e))st();return}let r=St(e,t);if($t.hidden=!r.snapX,kt.hidden=!r.snapY,$t.style.left=100*r.x/D.width+"%",kt.style.top=100*r.y/D.height+"%",!H)ct.textContent=r.snapX||r.snapY?re(r):Ot();let o=W==="guides"?void 0:ie(e,t);if(o&&"members"in o&&!H){let i=o.inside.map((s)=>s.px+" px").join(", ");ct.textContent=\`\${o.id} · Regions \${o.members.join(", ")}\${i?" · Inside "+i:""}\`}if(it.hidden=!o,o)it.style.left=100*o.left/D.width+"%",it.style.top=100*o.top/D.height+"%",it.style.width=100*I(o)/D.width+"%",it.style.height=100*v(o)/D.height+"%"};_.onpointerup=(t)=>{if(!et||!t.isPrimary)return;let e=Zt(t);if(se(t,e)){et=void 0,st();return}if(W==="guides")H={kind:"guide",point:St(e,t)};else{let r=ie(e,t);if(!r)return ot();if(H?.kind==="regions"&&!H.b){if(H.a.id===r.id)return ot();H.b=r}else H={kind:"regions",a:r}}et=void 0,st()};_.onpointercancel=ot;_.onpointerleave=()=>{it.hidden=$t.hidden=kt.hidden=!0,ct.textContent=Ot()};function ae(t,e,r){let o=document.createElement("canvas");o.width=e,o.height=r;let i=o.getContext("2d",{alpha:!1});if(!i)throw Error("Canvas unavailable.");return i.fillStyle="white",i.fillRect(0,0,e,r),i.drawImage(t,0,0,e,r),i}async function Ut(t){if(!t)return;try{let e=await createImageBitmap(t),{width:r,height:o}=e,i=ae(e,r,o);e.close(),D=Ft(i.getImageData(0,0,r,o).data,r,o),ht=void 0,At.src=i.canvas.toDataURL(),oe=t.name.replace(/\\.[^.]+$/,""),W="spacing",ot()}catch{ct.textContent="Could not read the image. Try a PNG, JPEG or WebP."}}J("button","open").onclick=()=>Lt.click();Lt.onchange=()=>{Ut(Lt.files?.[0]),Lt.value=""};document.ondragover=(t)=>t.preventDefault();document.ondrop=(t)=>{t.preventDefault(),Ut(t.dataTransfer?.files[0])};document.onpaste=(t)=>{Ut(t.clipboardData?.files[0])};function fe(t,e){let r=document.createElement("a");r.href=t,r.download=oe+".guides."+e,r.click()}J("button","json").onclick=()=>{let e=W==="groups"||D.groups.some((o)=>o.source==="specified")?ht??=Gt(D):void 0,r=JSON.stringify({...D,groupContext:e,selection:H,comparison:Rt(H)},null,2);fe("data:application/json;charset=utf-8,"+encodeURIComponent(r),"json")};J("button","png").onclick=async()=>{try{await At.decode();let t=ae(At,D.width,D.height),e=new Image;e.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(It(D,W,nt,H)),await e.decode(),t.drawImage(e,0,0),fe(t.canvas.toDataURL(),"png")}catch{ct.textContent="PNG export failed. Try opening the standalone inspector."}};new ResizeObserver(st).observe(_);st();})();
+(()=>{var T=(t)=>t.right-t.left,A=(t)=>t.bottom-t.top,nt=(t)=>T(t)*A(t),at=(t)=>(t.left+t.right)/2,ne=(t)=>(t.top+t.bottom)/2,oe=({left:t,top:e,right:r,bottom:o})=>\`\${t},\${e},\${r},\${o}\`;function At(t,e,r){return{...t,left:t.left+e,right:t.right+e,top:t.top+r,bottom:t.bottom+r}}function mt(t,e,r=0){return t.left<=e.left+r&&t.top<=e.top+r&&t.right>=e.right-r&&t.bottom>=e.bottom-r}function re(t,e){return mt(t,e)&&nt(t)>nt(e)}function dt(t){let e=1/0,r=1/0,o=-1/0,i=-1/0;for(let s of t){if(s.left<e)e=s.left;if(s.top<r)r=s.top;if(s.right>o)o=s.right;if(s.bottom>i)i=s.bottom}return{left:e,top:r,right:o,bottom:i}}function Mt(t){let e=[];for(let r of t)for(let o of["x","y"]){let[i,s,f,m]=o==="x"?["left","right","top","bottom"]:["top","bottom","left","right"],b,u=1/0;for(let n of t){if(n[i]<r[s]||n[m]<=r[f]||n[f]>=r[m])continue;let a=n[i]-r[s];if(a<u)u=a,b=n}if(b)e.push({axis:o,from:r.id,to:b.id,px:u})}return e}var ae={x:["left","right","centerX"],y:["top","bottom","centerY"]},W=4;function fe(t,e){if(e==="centerX")return at(t);if(e==="centerY")return ne(t);return t[e]}function tt(t){let e=T(t),r=A(t);return Math.min(e,r)<=2&&Math.max(e,r)>=24}function je(t,e,r){let o=[],i=!e.startsWith("center"),s=t;while(s.length>0){let f=0,m=1,b=0,u=!1,n=1/0,a=1/0,c=0,l=0;for(let x=0;x<s.length;x++){let I=s[x].pos;if(l<x+1)l=x+1;while(l<s.length&&s[l].pos-I<=W)l++;let S=l-x,E;for(let v=x;v<l;v++)if(s[v].isRule){E=s[v].pos;break}let C=E!==void 0,w=E!==void 0?E:s[x+Math.floor((S-1)/2)].pos,O=0;for(let v=x;v<l;v++)O+=Math.abs(s[v].pos-w);if(S>b||S===b&&C!==u&&C||S===b&&C===u&&O<n||S===b&&C===u&&O===n&&w<a)f=x,m=l,b=S,u=C,n=O,a=w,c=w;if(l===s.length)break}if(b<2&&(!u||!i))break;let y=c,d=[];for(let x=f;x<m;x++){let I=s[x];d.push({id:I.box.id,offset:I.pos-y})}o.push({axis:r,edge:e,at:y,source:u?"divider":"shared",members:d}),s=[...s.slice(0,f),...s.slice(m)]}return o}function Pt(t){let e=[];for(let r of["x","y"])for(let o of ae[r]){let i=t.map((s)=>({box:s,pos:fe(s,o),isRule:tt(s)})).sort((s,f)=>s.pos-f.pos);for(let s=0;s<i.length;){let f=s+1;while(f<i.length&&i[f].pos-i[f-1].pos<=W)f++;let m=i.slice(s,f);if(s=f,m[m.length-1].pos-m[0].pos<=W){let b=m.find((n)=>n.isRule);if(m.length<2&&(!b||o.startsWith("center")))continue;let u=(b??m[Math.floor((m.length-1)/2)]).pos;e.push({axis:r,edge:o,at:u,source:b?"divider":"shared",members:m.map(({box:n,pos:a})=>({id:n.id,offset:a-u}))})}else e.push(...je(m,o,r))}}return e.sort((r,o)=>o.members.length-r.members.length)}var ie=new WeakMap;function Fe(t){let e=ie.get(t);if(!e)e={guides:Pt(t.boxes),byId:new Map(t.boxes.map((r)=>[r.id,r]))},ie.set(t,e);return e}function Dt(t,e,r){if(r==="x"){if(e.y<t.top)return t.top-e.y;if(e.y>t.bottom)return e.y-t.bottom;return 0}if(e.x<t.left)return t.left-e.x;if(e.x>t.right)return e.x-t.right;return 0}function se(t,e,r,o,i){let s=e[r],f=(n)=>Dt(n,e,r)<=o,m,b=1/0;function u(n,a){let c=Math.abs(s-n.at);if(c>o||c-a>=b)return;b=c-a,m=n}if(i){let{guides:n,byId:a}=Fe(t);for(let c of n){if(c.axis!==r||Math.abs(s-c.at)>o)continue;let l;for(let y of c.members){let d=a.get(y.id);if(!d||!f(d))continue;let x=Dt(d,e,r);if(!l||x<l.dist)l={offset:y.offset,dist:x}}u({at:c.at,edge:c.edge,count:c.members.length,source:c.source,offset:l?.offset??0},c.edge.startsWith("center")?0:Math.min(W,o))}}else for(let n of t.guides){if(n.axis!==r||Math.abs(s-n.at)>o)continue;let a;for(let c of n.members){let l=t.regions[c.id-1];if(!l||!f(l))continue;let y=Dt(l,e,r);if(!a||y<a.dist)a={offset:c.offset,dist:y}}u({at:n.at,edge:n.edge,count:n.members.length,source:n.source,offset:a?.offset??0},n.edge.startsWith("center")?0:Math.min(W,o))}for(let n of i?t.boxes:t.regions){if(!f(n))continue;for(let a of[n,..."lines"in n?n.lines??[]:[]]){if(!f(a))continue;for(let c of ae[r]){let l=c.startsWith("center"),y=fe(a,c);u({at:y,edge:c,source:l?"center":"edge",count:1,offset:0},l?-1:0)}}}return m}function ce(t,e,r=8,o=!1){let i=se(t,e,"x",r,o),s=se(t,e,"y",r,o);return{x:i?.at??e.x,y:s?.at??e.y,snapX:i,snapY:s}}function We(t,e){let r=new Set;return e.map((o)=>{if(!/^[1-9]\\d*(,[1-9]\\d*)+$/.test(o))throw Error("Use --group id,id with at least two region IDs from this screenshot.");return o.split(",").map((i)=>{let s=Number(i),f=t[s-1];if(!f)throw Error(\`Unknown region \${i} in --group. Check --mode ids.\`);if(r.has(s))throw Error(\`Region \${s} appears twice. Use disjoint --group lists.\`);return r.add(s),f})})}function Ut({a:t,b:e,axis:r,px:o}){let i=Math.min(A(t.lines?.at(-1)??t),A(e.lines?.[0]??e)),s=Math.max(W,i/5);if(r==="x")return Math.abs(t.top+t.bottom-e.top-e.bottom)/2<=s&&o<=Math.min(i*2.5,(T(t)+T(e))/2);return Math.min(Math.abs(t.left-e.left),Math.abs(t.right-e.right),Math.abs(t.left+t.right-e.left-e.right)/2)<=s&&o<=i*1.75}function ue(t,e,r){return A(t)*2<=A(e)&&T(t)<T(e)&&Math.abs(t.left-e.left)<=W&&r>=0&&r<=A(e)}function le(t,e){return(Math.abs(t.left-e.left)<=W||Math.abs(t.top-e.top)<=W)&&Math.abs(T(t)-T(e))<=W&&Math.abs(A(t)-A(e))<=W}function pe(t,e){let r=e.flatMap((o)=>{if(T(o)<A(o)*2||A(o)<14)return[];let i;for(let s of t){if(s.lines||A(s)<5||!ue(s,o,o.top-s.bottom))continue;if(!i||s.bottom>i.bottom)i=s}return i?[{label:i,box:o}]:[]});return r.filter(({label:o,box:i})=>r.some((s)=>s.label!==o&&le(s.box,i)&&Math.abs(A(s.label)-A(o))<=W)).map(({label:o,box:i})=>({label:o.id,box:i.id,px:i.top-o.bottom,topToTop:i.top-o.top}))}function Ke(t){let e=t.filter(({a:o,b:i,axis:s,px:f})=>s==="y"&&!o.lines&&!i.lines&&ue(o,i,f)),r=e.filter(Ut);return e.filter((o)=>Ut(o)||r.some(({a:i,b:s})=>le(s,o.b)&&Math.abs(A(i)-A(o.a))<=W))}function qe(t,e){let r=[];for(let{from:f,to:m,px:b,axis:u}of e){let n=t[f-1],a=t[m-1];if(n&&a&&!tt(n)&&!tt(a))r.push({a:n,b:a,px:b,axis:u})}let o=new Set,i=[],s=(f,m)=>{let b=[f,m];return i.push(b),o.add(f),o.add(m),b};for(let{a:f,b:m}of Ke(r))if(!o.has(f)&&!o.has(m))s(f,m);for(let f of["x","y"]){let m=r.filter((a)=>a.axis===f&&!o.has(a.a)&&!o.has(a.b)&&Ut(a)),b=new Map;for(let{a,b:c,px:l}of m)for(let y of[a,c])b.set(y,Math.min(l,b.get(y)??1/0));let u=new Map,n=f==="x"?"left":"top";m.sort((a,c)=>a.a[n]-c.a[n]);for(let{a,b:c,px:l}of m){if(o.has(c))continue;let y=Math.min(b.get(a)??l,b.get(c)??l);if(l>=2*y&&l-y>W)continue;let d=u.get(a);if(d)d.push(c),o.add(c),u.set(c,d);else u.set(c,s(a,c))}}return i}function Ve(t,e,r,o){let[i,s,f,m]=r==="x"?["left","right","top","bottom"]:["top","bottom","left","right"],b,u=1/0;for(let n of t){if(n.id===e.id)continue;if(n[m]<=e[f]||n[f]>=e[m])continue;let a=o==="before"?e[i]-n[s]:n[i]-e[s];if(a<0)continue;if(a<u)u=a,b=n}return b?{region:b,px:u}:void 0}function Je(t,e,r){let o=new Map;for(let s of t)for(let f of s.inside)for(let[m,b]of[[f.from,"before"],[f.to,"after"]]){let u=r[m-1];if(!u||tt(u))continue;let n=Ve(r,u,f.axis,b);if(!n)continue;let{region:a,px:c}=n;if(tt(a)||e.get(a.id)===s)continue;if(c>=f.px)continue;let l=b==="before"?{axis:f.axis,from:a.id,to:u.id,px:c}:{axis:f.axis,from:u.id,to:a.id,px:c},y=\`\${s.id}:\${u.id}:\${l.axis}:\${l.from}:\${l.to}\`,d=o.get(y);if(!d||f.px>d.inside.px)o.set(y,{group:s.id,member:u.id,inside:f,outside:l})}let i=(s)=>s.inside.px-s.outside.px;return[...o.values()].sort((s,f)=>i(f)-i(s))}function me(t,e,r){let o=r?We(t,r):qe(t,e);if(!o.length)return{groups:[],groupGaps:[],closerOutside:[]};let i=o.map((u)=>({...dt(u),items:u}));if(!r)i.sort((u,n)=>u.top-n.top||u.left-n.left);let s=i.map(({items:u,...n},a)=>({id:"G"+(a+1),source:r?"specified":"suggested",members:u.map((c)=>c.id),...n,inside:Mt(u)})),f=new Map;for(let u of s)for(let n of u.members)f.set(n,u);let m=[...s,...t.filter((u)=>!f.has(u.id))],b=Mt(m).filter((u)=>typeof u.from==="string"||typeof u.to==="string");return{groups:s,groupGaps:b,closerOutside:Je(s,f,t)}}function kt(t){let e=new DataView(t.buffer,t.byteOffset,t.byteLength);return(r)=>e.getUint32(r*4)>>>8}function G(t,e){return Math.max(Math.abs((t>>16)-(e>>16)),Math.abs((t>>8&255)-(e>>8&255)),Math.abs((t&255)-(e&255)))}function de(t,e=2){let r=t>>16>>e,o=(t>>8&255)>>e,i=(t&255)>>e;return r<<16|o<<8|i}function ge(t,e,r,{left:o,top:i,right:s,bottom:f}){if(![o,i,s,f].every(Number.isInteger)||o<0||i<0||s>e||f>r||o>=s||i>=f)throw RangeError("Focus must be a non-empty rectangle with integer bounds inside the screenshot.");let m=(s-o)*4,b=new Uint8Array(m*(f-i));for(let u=i;u<f;u++){let n=(u*e+o)*4;b.set(t.subarray(n,n+m),(u-i)*m)}return b}var he=32,tn=9,en=12,be=40,nn=5,xe=.05,on=.94,rn=.6,sn=.5,an=5,Me=6,fn=6,ye=6,Xt=Array.from({length:he},(t,e)=>{let r=e*2*Math.PI/he;return{x:Math.cos(r),y:Math.sin(r)}});function yt(t,e,r){return t.some((o)=>t.filter((i)=>G(i,o)<r).length>=t.length*e)}function cn(t,e,r,o,i,s,f,m){let b=T(t)<e,u=b?s*f+t.left+1:(t.top+1)*f+i,n=b?s*f+t.right-2:(t.bottom-2)*f+i,a=G(r(u),o)>m;if(a===G(r(n),o)>m)return t;let[c,l]=b?["left","right"]:["top","bottom"];return a?{...t,[c]:t[l]-e}:{...t,[l]:t[c]+e}}function un(t,e,r,o){let i=0,s=Xt.length/4;for(let f=1;f<=Math.min(fn,o-3);f++){let m=0;for(let b of Xt){let u=t(b,f-.75),n=t(b,f+.75),a=t(b,f+1.6);if(u===void 0||n===void 0||a===void 0)continue;let c=G(e,n);if(c>=an&&G(u,e)<c*.3&&G(n,a)<c*.35)m++}if(m>s)i=f,s=m}return i>r/3?0:i}function Qe(t,e,r,o,i,s,f=0){let m=T(t),b=A(t),u=Math.min(m,b),n=e/(m*b);if(u<tn||Math.abs(m-b)>Math.max(3,Math.max(m,b)*xe)||n<(u>=be?sn:rn)||n>on)return;let a=(Q)=>Math.min(Q.left,Q.top,i-Q.right,s-Q.bottom);if(a(t)<nn)return;let c=Math.floor((t.left+t.right)/2),l=Math.floor((t.top+t.bottom)/2),y=(Q,R)=>G(o(Q),r)<G(o(Q),o(Q+R))?1:0,d={left:t.left-y(l*i+t.left-1,-1),right:t.right+y(l*i+t.right,1),top:t.top-y((t.top-1)*i+c,-i),bottom:t.bottom+y(t.bottom*i+c,i)},x=Math.max(T(d),A(d)),I=Math.abs(T(d)-A(d));if(x<en||I>Math.max(2,x*xe)||I+3>a(d))return;let S=x>=be;if(S&&I)d=cn(d,x,o,r,c,l,i,f);let{left:E,right:C,top:w,bottom:O}=d,_=(E+C)/2,v=(w+O)/2,z=x/2,N=(Q,R)=>{let M=Math.floor(_+Q.x*(z+R)),B=Math.floor(v+Q.y*(z+R));if(M<0||B<0||M>=i||B>=s)return;return o(B*i+M)},Y=0,k=0,p=0;for(let Q of Xt){let R=N(Q,-1.6),M=N(Q,1),B=N(Q,2);if(R!==void 0&&M!==void 0&&G(R,r)<=f&&G(M,r)>=Me)Y++;if(B!==void 0&&G(B,r)>=Me)k++;for(let L=3;L<=10;L++){let U=N(Q,L);if(U!==void 0&&G(U,r)<=f){p++;break}}}if(Y<(S?23:29)||k<24||p>=6)return;let g=[o(l*i+E-1),o(l*i+C),o((w-1)*i+c),o(O*i+c)];if(!yt(g,1,ye))return S&&yt(g,.75,ye)?d:void 0;let h=un(N,g[0],z,a(d));return{left:E-h,top:w-h,right:C+h,bottom:O+h}}var Le=12,ln=.25,pn=32,Re=.62,mn=.08,dn=4,Zt=4,gn=12,hn=9,bn=6,Be=8,xn=18;function $e(t,e,r,o,i,s,f=0){let{left:m,top:b,right:u,bottom:n}=t,a=T(t),c=A(t);if(a<Le||c<Le||a>=i||c>=s||e<ln*a*c)return;if((b===0||n===s)&&(m===0||u===i))return;let l=(k)=>G(k,r)<=f,y=m+Math.floor(a/2),d=b+Math.floor(c/2),x=[{at:d*i+m,step:-1,tangent:i,room:m,span:c},{at:d*i+u-1,step:1,tangent:i,room:i-u,span:c},{at:b*i+y,step:-i,tangent:1,room:b,span:a},{at:(n-1)*i+y,step:i,tangent:1,room:s-n,span:a}],I=Math.max(1,Math.floor(Math.min(a,c)*mn)),S=Math.min(a,c)>=pn&&e>=Re*a*c,E=x.map(({at:k,step:p})=>!l(o(k-p*I))&&!l(o(k)));if(E.filter(Boolean).length>(S?1:0))return;if(!S)for(let{at:k,step:p,tangent:g,span:h}of x){let Q=Math.floor(h/4)*g;for(let R of[k-Q,k+Q])if(!l(o(R))&&!l(o(R-p*(I+1))))return;for(let R=0;R<=I+1;R++){let M=k-p*R;if(l(o(M)))break;if(l(o(M-Q))||l(o(M+Q)))return}if(e<Re*a*c){let R=Math.floor(h/5)*g;if(!l(o(k-R))||!l(o(k+R)))return;if(Math.min(a,c)<24&&!l(o(k-p)))return}}let C=x.map(({at:k,step:p,tangent:g,room:h})=>{for(let Q=Math.min(dn,h-1);Q>=1;Q--){let R=k+p*Q;if(Q===4&&G(o(k+p),o(R))>f)continue;if(Q===3&&G(r,o(k+p))>G(r,o(R))+3)continue;if(G(o(R),o(R+p))>=Zt&&G(o(R-g),o(R+p-g))>=Zt&&G(o(R+g),o(R+p+g))>=Zt)return Q}return 0}),w=C.filter((k,p)=>!E[p]);if(w.length===3){if(!w[0]||new Set(w).size!==1)return;C[E.indexOf(!0)]=w[0]}let O=C.filter((k)=>k>0).length>=3,_=O?C:x.map(({at:k,step:p,room:g})=>{if(g<2)return 0;let h=o(k+p);return G(h,r)<G(h,o(k+p*2))?1:0});if(_.some((k,p)=>k>x[p].room))return;let v=x.map(({at:k,step:p},g)=>o(k+p*_[g]));if(O&&!yt(v,.75,gn))return;let z=O&&Math.max(a,c)>=Math.min(a,c)*2?2:3,N=[],Y=0;for(let[k,{at:p,step:g,tangent:h,span:Q,room:R}]of x.entries()){let M=_[k]+z;if(M>R)continue;let B=p+g*M,L=Math.floor(Q/2);for(let U of[-L,-(L>>1),0,L>>1,L-1])N.push(o(B+U*h));for(let U=5;U<=Math.min(R,xn);U++)if(l(o(p+U*g))){Y++;break}}if(N.length<bn||!yt(N,S?.8:.9,hn))return;if(N.filter((k)=>G(k,r)<Be).length>=N.length*.75&&v.every((k)=>G(k,r)<Be))return;if(Y>=3){let k=x.filter(({at:p,step:g,tangent:h,span:Q},R)=>{let M=p+g*_[R],B=Math.floor(Q/3)*h;return!l(o(M))&&G(o(M),o(M-B))<=f&&G(o(M),o(M+B))<=f});if(!O||N.filter(l).length<N.length*(k.length>=2?.9:1))return}return{left:m-_[0],right:u+_[1],top:b-_[2],bottom:n+_[3]}}var Mn=10,yn=4,Ie=12,Qn=.9,Ln=.4,Rn=.65,Se=1.6,Bn=8,$n=8,Ae=5;function ke(t,e,r,o){let i=T(t)>=A(t),s=i?T(t):A(t),f=i?A(t):T(t);if(f<Mn||s<f*yn||(i?t.top===0||t.bottom===o:t.left===0||t.right===r))return[];let m=t.top*r+t.left,b=i?1:r,u=i?r:1,n=(O,_)=>{let v=m+O*b,z=e(v+_*u);return G(e(v-u),z)>=Ie&&G(e(v+f*u),z)>=Ie},a=f,c=0,l=s,y=0;for(let O=0;O<f;O++){let _=s,v=0,z=0;for(let N=0;N<s;N++){if(!n(N,O))continue;_=Math.min(_,N),v=N+1,z++}if(z>=s*Qn){if(c&&c!==O)return[];a=Math.min(a,O),c=O+1}else{if(v-_>f*Se)return[];l=Math.min(l,_),y=Math.max(y,v)}}if(!c||!a||c===f||c-a>f*Ln||y-l<f*Rn||y-l>f*Se)return[];let d=Math.floor((l+y)/2);for(let O=1;O<f-1;O++)if(!n(d,O))return[];let{left:x,top:I}=t,S=Math.floor((a+c)/2),E=i?x:I,C=E+s,w=E;while(E>0&&w-E<c-a&&n(E-w-1,S))E--;while(C<(i?r:o)&&C-w-s<c-a&&n(C-w,S))C++;return i?[{left:E,right:C,top:I+a,bottom:I+c},{...t,left:x+l,right:x+y}]:[{top:E,bottom:C,left:x+a,right:x+c},{...t,top:I+l,bottom:I+y}]}function zt(t,e,r,o,i){for(let s of[!0,!1]){let[f,m,b,u]=s?["left","right","top","bottom"]:["top","bottom","left","right"],n=s?1:r,a=s?r:1,c=s?r:o,l=s?o:r,y=t.filter((x)=>x[b]>0&&x[u]<l&&x[m]-x[f]>=Math.floor((x[u]-x[b])*.5)).sort((x,I)=>x[b]-I[b]||x[u]-I[u]||x[f]-I[f]),d=0;while(d<y.length){let x=y[d],I=x[u]-x[b],S=d,E=x[m];while(S+1<y.length){let g=y[S+1],h=E-g[f];if(g[b]!==x[b]||g[u]!==x[u]||h<0||h>I/2)break;E=Math.max(E,g[m]),S++}let C=S-d+1,w=x[f];if(d=S+1,C<2||E-w<Bn*I)continue;let O=x[b]*a,_=(g,h)=>e(O+g*n+h*a),v=Math.floor(I/2),z=Math.min(E-1,w+I),N=_(z,-1),Y=!0;for(let g=w+v;g<E-v;g++)if(G(_(g,v),N)<$n||G(_(g,-1),N)>Ae||G(_(g,I),N)>Ae){Y=!1;break}if(!Y)continue;let k=w,p=E;if(k>1&&G(_(k-1,v),_(k,v))<G(_(k-1,v),N))k--;if(p<c-1&&G(_(p,v),_(p-1,v))<G(_(p,v),N))p++;i({...x,[f]:k,[m]:p})}}}var In=6,Sn=.8,An=3,Yt=7;function Oe(t,e,r,o,i){let s=new Uint8Array(e*r),f=[],m=[],b=(n,a)=>!s[n]&&(o===0?t(n)===a:G(t(n),a)<=o);function u(n,a){let c=e,l=0,y=r,d=0,x=0;f.push(n);while(f.length){let w=f.pop();if(s[w])continue;let O=Math.floor(w/e),_=O*e,v=w,z=w+1;while(v>_&&b(v-1,a))v--;while(z<_+e&&b(z,a))z++;s.fill(1,v,z),x+=z-v,c=Math.min(c,v-_),l=Math.max(l,z-_),y=Math.min(O,y),d=Math.max(O+1,d);for(let N of[-e,e]){if(v+N<0||z+N>s.length)continue;let Y=!1;for(let k=v+N;k<z+N;k++){let p=b(k,a);if(p&&!Y)f.push(k);Y=p}}}let I=l-c,S=d-y,E={left:c,top:y,right:l,bottom:d};if(Math.min(I,S)>=In&&x>=Sn*I*S)m.push(E);let C=Qe(E,x,a,t,e,r,o)??$e(E,x,a,t,e,r,o);if(C)i(C)}for(let n=0;n<r;n++){let a=(n+1)*e-Yt;for(let c=n*e;c<a;c++){if(s[c])continue;let l=t(c);if(o===0?t(c+1)===l&&t(c+Yt)===l:G(t(c+1),l)<=o&&G(t(c+Yt),l)<=o)u(c,l)}}return m}function Ee(t,e,r,o=[],i=!1){let s=kt(t),f=new Map,m=({left:u,top:n,right:a,bottom:c})=>f.set(oe({left:u,top:n,right:a,bottom:c}),{left:u,top:n,right:a,bottom:c}),b=Oe(s,e,r,0,m);if(zt(b,s,e,r,m),i){let u=[...f.values()],n=(c)=>{if(!u.some((y)=>Math.abs(y.left-c.left)<=2&&Math.abs(y.right-c.right)<=2&&Math.abs(y.top-c.top)<=2&&Math.abs(y.bottom-c.bottom)<=2))u.push(c),m(c)},a=Oe(s,e,r,An,n);zt(a,s,e,r,n)}for(let u of o){let[n,a]=ke(u,s,e,r);if(!n||!a)continue;m(n);for(let[c,l]of f)if(Math.abs(l.left-a.left)<=2&&Math.abs(l.right-a.right)<=2&&Math.abs(l.top-a.top)<=2&&Math.abs(l.bottom-a.bottom)<=2)f.delete(c);m(a)}return[...f.values()].sort((u,n)=>u.top-n.top||u.left-n.left).map((u,n)=>({id:\`B\${n+1}\`,...u}))}function kn(t,e,r){if(e<=0||r<=0)return{red:255,green:255,blue:255};let o=new Map,i=new Map,s=0,f=0,m=Math.max(1,Math.floor(Math.sqrt(e*r/5e4))),b=Math.min(e,r),u=Math.min(2,Math.floor((b-1)/2)),n=1+b/(8*m);for(let l=u;l<r-u;l+=m)for(let y=u;y<e-u;y+=m){let d=t(l*e+y),x=de(d,2),S=Math.min(y,e-1-y,l,r-1-l)<=u+m?n:1,E=(o.get(x)??0)+S;o.set(x,E);let C=i.get(x);if(!C)C=new Map,i.set(x,C);if(C.set(d,(C.get(d)??0)+S),E>f)s=x,f=E}let a=0,c=0;for(let[l,y]of i.get(s)??[])if(y>c)a=l,c=y;return{red:a>>16,green:a>>8&255,blue:a&255}}function On(t,e,r){let o=e*r,i=new Uint8Array(o);if(o===0)return i;let s=kt(t),{red:f,green:m,blue:b}=kn(s,e,r),u=new Uint8Array(o);for(let n=0;n<o;n++){let a=n*4;u[n]=Math.max(Math.abs((t[a]??0)-f),Math.abs((t[a+1]??0)-m),Math.abs((t[a+2]??0)-b))}for(let n=0;n<r;n++){let a=n*e;for(let c=0;c<e;c++){let l=a+c,y=u[l]??0;if(y>=64)i[l]=1;if(y>=20&&y<128){let d=255,x=0,I=0;if(c>0){let S=u[l-1]??0;if(S<d)d=S;if(S>x)x=S;I++}if(c+1<e){let S=u[l+1]??0;if(S<d)d=S;if(S>x)x=S;I++}if(n>0){let S=u[l-e]??0;if(S<d)d=S;if(S>x)x=S;I++}if(n+1<r){let S=u[l+e]??0;if(S<d)d=S;if(S>x)x=S;I++}if(I>0&&d<8&&x<128)i[l]=2}}}for(let n=0;n<i.length;n++){if(i[n]!==2)continue;let a=[n];i[n]=0;for(let c=0;c<a.length;c++){let l=a[c],y=l%e,d=(l-y)/e,x=d>0?d-1:0,I=d+1<r?d+1:r-1,S=y>0?y-1:0,E=y+1<e?y+1:e-1;for(let C=x;C<=I;C++){let w=C*e;for(let O=S;O<=E;O++){let _=w+O;if(i[_]!==2)continue;i[_]=0,a.push(_)}}}for(let c of a)if(a.length>=32||(u[c]??0)>=64)i[c]=1}return i}function En(t,e,r){let o=[],i=new Set;function s(b){if(T(b)<=2&&A(b)>=24)return!0;if(T(b)<Math.max(8,A(b)))return!1;let u=(c,l,y,d)=>{let x=0;for(let I=0;I<d;I++)if(x=t[l*e+c+y*I]?x+1:0,x>d*.6)return!0;return!1};if(u(b.left,b.top,1,T(b))&&u(b.left,b.bottom-1,1,T(b))&&u(b.left,b.top,e,A(b))&&u(b.right-1,b.top,e,A(b)))return!0;let n=0,a=T(b)*A(b)*.16;for(let c=b.top;c<b.bottom;c++)for(let l=b.left;l<b.right;l++)if(t[c*e+l]!==1&&++n>a)return!1;return!0}function f(b,u,n,a){let c=u;for(let l=u;l<=a;l++){let y=b;if(l<a){while(y<n&&t[l*e+y]!==1)y++;if(y<n)continue}if(l>c)m(b,c,n,l);c=l+1}}function m(b,u,n,a){let c=[],l;for(let d=b;d<n;d++){let x=u,I=a;while(x<a&&t[x*e+d]!==1)x++;if(x===a){l=void 0;continue}while(I>x&&t[(I-1)*e+d]!==1)I--;if(l)l.top=Math.min(l.top,x),l.bottom=Math.max(l.bottom,I),l.right=d+1;else l={left:d,right:d+1,top:x,bottom:I},c.push(l)}let y=[];for(let d of c){let x=y.at(-1),I=Math.max(A(d),x?A(x):0),S=Math.min(48,Math.max(16,I*.65));if(s(d))i.add(d);if(x&&!i.has(d)&&!i.has(x)&&d.left-x.right<S)x.top=Math.min(x.top,d.top),x.bottom=Math.max(x.bottom,d.bottom),x.right=d.right;else y.push(d)}for(let d of y){if(A(d)===1&&(d.top===0||d.bottom===r))continue;if(T(d)===1&&(d.left===0||d.right===e))continue;if(T(d)*A(d)<20)continue;if(y.length>1&&A(d)>2)f(d.left,d.top,d.right,d.bottom);else o.push(d)}}return f(0,0,e,r),o.sort((b,u)=>b.top-u.top||b.left-u.left),wn(o,i)}function we(t,e,r,o){let i=Math.abs(e.left-t.left)<=r,s=Math.abs(e.right-t.right)<=r,f=Math.abs(at(e)-at(t))<=r;if(o){if(o==="left")return i?"left":void 0;if(o==="right")return s?"right":void 0;return f?"center":void 0}if(i&&!s)return"left";if(s&&!i)return"right";if(i&&s)return;return f?"center":void 0}function wn(t,e){let r=[],o=t.filter(tt);for(let i of t){let s,f;if(!e.has(i))for(let m=r.length-1;m>=0;m--){let b=r[m],u=b.lines.at(-1);if(!u||e.has(u)||u.bottom>i.top)continue;let n=Math.max(A(i),A(u));if(Math.min(A(i),A(u))<n*.65)continue;if(T(u)<=n*1.2||T(i)<n*.4)continue;if(i.top-u.bottom>n*.85)continue;let a=Math.max(3,n*.15),c=Math.abs(i.left-u.left)<=a,l=Math.abs(i.right-u.right)<=a,y=Math.abs(at(i)-at(u))<=a;if(!(b.alignment?we(u,i,a,b.alignment)!==void 0:c||l||y))continue;if(o.some((I)=>I.top>=u.bottom&&I.bottom<=i.top&&I.left<Math.min(u.right,i.right)&&I.right>Math.max(u.left,i.left)))continue;s=b,f=b.alignment??we(u,i,a);break}if(s){if(s.lines.push(i),f)s.alignment=f}else r.push({lines:[i]})}return r.map(({lines:i},s)=>({id:s+1,...dt(i),...i.length>1?{lines:i}:{}}))}function Te(t,e,r,o,i,s){let f=i?ge(t,e,r,i):t,m=i?T(i):e,b=i?A(i):r,u=En(On(f,m,b),m,b),n=Ee(f,m,b,u,Boolean(s?.lossy)),a=i?u.map((y)=>({...At(y,i.left,i.top),...y.lines?{lines:y.lines.map((d)=>At(d,i.left,i.top))}:{}})):u,c=i?n.map((y)=>At(y,i.left,i.top)):n,l=Mt(a);return{width:e,height:r,...i?{focus:i}:{},regions:a,boxes:c,labelGaps:pe(a,c),guides:Pt(a),gaps:l,...me(a,l,o)}}function Qt(t,e){return t.left<e.right&&e.left<t.right&&t.top<e.bottom&&e.top<t.bottom}function gt(t,e){return{x:Math.max(0,e.left-t.right,t.left-e.right),y:Math.max(0,e.top-t.bottom,t.top-e.bottom),left:e.left-t.left,top:e.top-t.top}}function Ot(t,e){if(mt(t,e))return{outer:t,inner:e};if(mt(e,t))return{outer:e,inner:t};return}function Et(t){if(t?.kind!=="regions"||!t.b)return;let{a:e,b:r}=t,{x:o,y:i,left:s,top:f}=gt(e,r),m=r.right-e.right,b=r.bottom-e.bottom,u=Ot(e,r);return{from:e.id,to:r.id,gap:{x:o,y:i},insets:u?{outer:u.outer.id,inner:u.inner.id,left:Math.abs(s),top:Math.abs(f),right:Math.abs(m),bottom:Math.abs(b)}:void 0,delta:{left:s,top:f,right:m,bottom:b,centerX:(s+m)/2,centerY:(f+b)/2}}}var Tn={x:["left","right","top","bottom"],y:["top","bottom","left","right"]},Lt=2;function vn(t,e){return Math.abs(t.left-e.left)<=Lt&&Math.abs(t.right-e.right)<=Lt&&Math.abs(t.top-e.top)<=Lt&&Math.abs(t.bottom-e.bottom)<=Lt}function _n(t,e){return tt(t)&&(e==="x"?A(t)>T(t):T(t)>A(t))}function Ht({groups:t,regions:e,boxes:r}){let o=[];if(!t.length)return o;let i=new Map(e.map((f)=>[f.id,f])),s=r.toSorted((f,m)=>nt(f)-nt(m)||f.id.localeCompare(m.id));for(let f of t){let m=new Set(f.members),b=f.members.map((n)=>i.get(n)).filter((n)=>!!n);if(b.length<2||b.length!==f.members.length||b.some(tt))continue;let u=s.filter((n)=>re(n,f));for(let n of["x","y"]){let[a,c,l,y]=Tn[n],d=b.toSorted((w,O)=>w[a]-O[a]),x=-1/0,I=1/0;for(let w of d)x=Math.max(x,w[l]),I=Math.min(I,w[y]);if(x>=I||d.some((w,O)=>O>0&&w[a]<d[O-1][c]))continue;let S=e.filter((w)=>!m.has(w.id)&&!(mt(w,f,Lt)&&u.some((O)=>vn(w,O)))&&w[l]<I&&w[y]>x),E=[],C=[];for(let w of S)(_n(w,n)?E:C).push(w);for(let w of["before","after"]){let O=w==="before",_=O?d[0]:d.at(-2),v=O?d[1]:d.at(-1),z={axis:n,from:_.id,to:v.id,px:v[a]-_[c]};if(z.px>0&&S.some((M)=>M[a]<v[a]&&M[c]>_[c]))continue;let N=O?_:v,Y,k=1/0;for(let M of C){if(O?M[a]>=N[a]:M[c]<=N[c])continue;let B=O?N[a]-M[c]:M[a]-N[c];if(B<0){Y=void 0;break}if(B===k)Y=void 0;if(B<k)Y=M,k=B}if(!Y)continue;let p=O?Y:N,g=O?N:Y,h=E.find((M)=>M[a]>=p[c]&&M[c]<=g[a]&&M[l]<=Math.max(x,Y[l])&&M[y]>=Math.min(I,Y[y])),Q=u.find((M)=>O?Y[c]<=M[a]:Y[a]>=M[c]),R={};if(h)R.divider=h.id;if(Q)R.surface=Q.id;o.push({group:f.id,side:w,inside:z,outside:{axis:n,from:p.id,to:g.id,px:k},...h||Q?{evidence:R}:{}})}}}return o}var ht={advance:1233,midpoint:746,glyphs:{"0":"M492 745Q492 798 528 834Q564 870 616 870Q669 870 705 834Q741 798 741 745Q741 693 705 657Q669 621 616 621Q564 621 528 656.5Q492 692 492 745ZM616 1270Q514 1270 467 1145Q420 1020 420 745Q420 471 467 346Q514 221 616 221Q719 221 766 346Q813 471 813 745Q813 1020 766 1145Q719 1270 616 1270ZM123 745Q123 1133 246 1326.5Q369 1520 616 1520Q864 1520 987 1327Q1110 1134 1110 745Q1110 357 987 164Q864 -29 616 -29Q369 -29 246 164.5Q123 358 123 745Z","1":"M188 260L518 260L518 1229L211 1153L211 1419L520 1493L805 1493L805 260L1135 260L1135 0L188 0Z","2":"M434 260L1063 260L1063 0L115 0L115 252L275 422Q560 725 621 795Q696 881 729 947.5Q762 1014 762 1079Q762 1179 701.5 1233.5Q641 1288 530 1288Q451 1288 352.5 1256.5Q254 1225 147 1165L147 1440Q254 1479 356.5 1499.5Q459 1520 553 1520Q790 1520 925.5 1409.5Q1061 1299 1061 1108Q1061 1020 1031.5 943Q1002 866 930 772Q877 704 639 466Q510 337 434 260Z","3":"M549 668L391 668L391 928L549 928Q659 928 719.5 971.5Q780 1015 780 1094Q780 1177 719.5 1223.5Q659 1270 549 1270Q465 1270 369 1249Q273 1228 170 1188L170 1456Q273 1487 373 1503.5Q473 1520 565 1520Q801 1520 933 1417Q1065 1314 1065 1133Q1065 1000 989 915.5Q913 831 772 805Q932 777 1016 677.5Q1100 578 1100 416Q1100 199 961 85Q822 -29 557 -29Q444 -29 334.5 -10Q225 9 125 45L125 319Q219 272 328 247.5Q437 223 557 223Q677 223 747 278.5Q817 334 817 428Q817 543 747 605.5Q677 668 549 668Z","4":"M694 1165L317 575L694 575ZM668 1493L977 1493L977 575L1141 575L1141 322L977 322L977 0L694 0L694 322L102 322L102 608Z","5":"M193 1493L1004 1493L1004 1233L432 1233L432 956Q468 970 509 976.5Q550 983 596 983Q818 983 956 843Q1094 703 1094 479Q1094 244 944.5 107.5Q795 -29 537 -29Q441 -29 343 -13Q245 3 143 35L143 301Q226 260 313.5 239.5Q401 219 489 219Q645 219 726 285.5Q807 352 807 479Q807 596 726.5 666.5Q646 737 512 737Q433 737 353.5 717.5Q274 698 193 659Z","6":"M643 748Q547 748 496.5 678.5Q446 609 446 477Q446 346 496.5 276.5Q547 207 643 207Q739 207 790.5 276.5Q842 346 842 477Q842 608 790.5 678Q739 748 643 748ZM1030 1458L1030 1190Q951 1235 878.5 1257.5Q806 1280 739 1280Q579 1280 495.5 1172.5Q412 1065 408 855Q455 920 528 952.5Q601 985 700 985Q902 985 1012 857.5Q1122 730 1122 496Q1122 245 998.5 107Q875 -31 651 -31Q378 -31 254.5 152Q131 335 131 743Q131 1131 282 1324.5Q433 1518 735 1518Q805 1518 879.5 1503Q954 1488 1030 1458Z","7":"M135 1493L1079 1493L1079 1284L573 0L272 0L758 1233L135 1233Z","8":"M616 666Q517 666 456 603.5Q395 541 395 438Q395 335 456 272Q517 209 616 209Q715 209 776.5 273Q838 337 838 438Q838 541 777 603.5Q716 666 616 666ZM397 791Q284 830 225 913.5Q166 997 166 1118Q166 1304 287 1412Q408 1520 616 1520Q825 1520 946 1412Q1067 1304 1067 1118Q1067 998 1009 914.5Q951 831 840 791Q964 753 1034 655Q1104 557 1104 420Q1104 205 977 88Q850 -29 616 -29Q383 -29 256 88Q129 205 129 420Q129 558 200 656Q271 754 397 791ZM428 1094Q428 1006 478.5 954.5Q529 903 616 903Q704 903 754.5 954.5Q805 1006 805 1094Q805 1181 754.5 1231.5Q704 1282 616 1282Q530 1282 479 1231Q428 1180 428 1094Z","9":"M203 20L203 289Q282 243 354.5 221Q427 199 494 199Q653 199 736.5 305.5Q820 412 825 624Q778 559 705 526.5Q632 494 532 494Q331 494 221 621.5Q111 749 111 983Q111 1233 234 1370Q357 1507 582 1507Q855 1507 978.5 1324.5Q1102 1142 1102 735Q1102 348 951 154.5Q800 -39 498 -39Q428 -39 353.5 -24Q279 -9 203 20ZM590 741Q685 741 735.5 810.5Q786 880 786 1012Q786 1143 735.5 1212.5Q685 1282 590 1282Q494 1282 442.5 1212.5Q391 1143 391 1012Q391 881 442.5 811Q494 741 590 741Z",".":"M449 367L782 367L782 0L449 0Z","+":"M735 1192L735 762L1165 762L1165 524L735 524L735 92L498 92L498 524L66 524L66 762L498 762L498 1192Z","-":"M301 735L932 735L932 444L301 444Z",x:"M1145 1120L768 584L1178 0L836 0L616 377L397 0L55 0L469 584L88 1120L430 1120L616 786L803 1120Z",y:"M711 -121Q652 -279 569.5 -351.5Q487 -424 369 -424L127 -424L127 -201L246 -201Q336 -201 378 -170.5Q420 -140 463 -29L485 31L59 1120L367 1120L623 393L868 1120L1176 1120Z",p:"M442 158L442 -426L150 -426L150 1120L442 1120L442 952Q488 1049 563 1098Q638 1147 739 1147Q931 1147 1037 993Q1143 839 1143 559Q1143 275 1035.5 123Q928 -29 729 -29Q639 -29 567.5 17.5Q496 64 442 158ZM850 561Q850 723 796 815Q742 907 647 907Q552 907 497 815Q442 723 442 561Q442 399 497 307Q552 215 647 215Q742 215 796 307Q850 399 850 561Z",G:"M872 270L872 555L670 555L670 803L1130 803L1130 119Q1045 46 942.5 8.5Q840 -29 723 -29Q433 -29 275 172.5Q117 374 117 745Q117 1122 276.5 1321Q436 1520 737 1520Q827 1520 914 1494.5Q1001 1469 1077 1421L1077 1094Q1015 1174 934.5 1214.5Q854 1255 758 1255Q590 1255 507 1128.5Q424 1002 424 745Q424 496 504 366Q584 236 737 236Q783 236 817 244.5Q851 253 872 270Z","·":"M449 895L782 895L782 530L449 530Z",B:"M410 678L410 236L606 236Q747 236 803.5 284Q860 332 860 451Q860 572 801 625Q742 678 606 678ZM410 1260L410 913L606 913Q718 913 765.5 953Q813 993 813 1085Q813 1177 764.5 1218.5Q716 1260 606 1260ZM125 1495L606 1495Q855 1495 980.5 1400.5Q1106 1306 1106 1118Q1106 974 1032 893Q958 812 815 799Q986 782 1072.5 684Q1159 586 1159 410Q1159 194 1029 97Q899 0 606 0L125 0Z"}};var wt=9;var ve=5,Bo=Object.keys(ht.glyphs).join(""),Gn=ht.glyphs;function Nn(t){return t.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;")}function _e(t,e,r,o){let i=e-t.length*wt*o/2,s=wt*o/ht.advance,f=Array.from(t,(m,b)=>{if(m===" ")return"";let u=Gn[m];return u?\`<path transform="translate(\${b*ht.advance})" d="\${u}"/>\`:""}).join("");return\`<g transform="translate(\${i} \${r+ht.midpoint*s}) scale(\${s} \${-s})"><title>\${Nn(t)}</title>\${f}</g>\`}var jt=["spacing","groups","guides","ids","boxes","grid","original"],D="#60f5e1",K="#ffbc79",ft="#d6b6ff",ct="#101929",Rt=(t,e,r)=>Math.min(Math.max(t,e),r),Tt=(t)=>\`\${t>0?"+":""}\${t} px\`;function Ce(t,e,r){let o=r>0?"+"+r:String(r);return t+" "+e+(r?" "+o:"")}function Ft(t,e,r,o,i){let{width:s,height:f,regions:m,gaps:b,guides:u}=t,n=Rt(s/(i??1e3),.9,Math.min(ve,s/420)),a=i!==void 0&&i<590,c=[],l=[],y=(p)=>(p.length*wt+(a?8:12))*n;function d(p,g,h,Q,R,M=!1){c.push({kind:"line",x:p,y:g,x2:h,y2:Q,color:R,dashed:M})}function x(p,g,h,Q,R){if(a)h=h.replace(/ px$/,"").replace(/^x /,"");let M=y(h);p=Rt(p,M/2+n,s-M/2-n),g=Rt(g,11*n,f-11*n),l.push({kind:"tag",x:p,y:g,tw:M,text:h,color:Q,group:R})}function I(p,g,h,Q,R=\`\${g-p} px\`){d(p,h,g,h,Q);for(let M of[p,g])d(M,h-5*n,M,h+5*n,Q);x((p+g)/2,h+(g-p<(a?40:62)*n?17*n:0),R,Q)}function S(p,g,h,Q=-1,R=(p+g)/2,M=K,B=\`\${g-p} px\`){let L=(p+g)/2,U=h+Q*(a?25:41)*n;d(h,p,h,g,M);for(let P of[p,g])d(h-5*n,P,h+5*n,P,M);d(h,L,h+Q*10*n,R,M),d(h+Q*10*n,R,U,R,M),x(U,R,B,M)}function E(p,g,h){c.push({kind:"outline",box:p,color:g,opacity:h})}function C(){if(!t.focus)return;let{left:p,top:g,right:h,bottom:Q}=t.focus;d(p,g,h,g,ft,!0),d(h,g,h,Q,ft,!0),d(p,Q,h,Q,ft,!0),d(p,g,p,Q,ft,!0)}function w(p){if(r<=0)return;let g=r*4;while(g<60*n)g*=2;for(let h of[r,g]){let Q=Math.min(n,h/7),R=(h===r?.16:.36)*(p?1:.46);c.push({kind:"grid",size:h,stroke:Q,alpha:R})}if(p){for(let h=g;h<s-12*n;h+=g)x(h,12*n,String(h),D);for(let h=g;h<f-8*n;h+=g)x(18*n,h,String(h),D)}}function O(){let p=dt(m);for(let M of["left","right"]){let B=u.find((L)=>L.edge===M&&Math.abs(L.at-p[M])<=W);if(B)p[M]=B.at}let h=m.find((M)=>A(M)<=2&&T(M)>=.8*T(p))?.top??Math.max(12*n,p.top-18*n);if(d(p.left,0,p.left,f,D,!0),d(p.right,0,p.right,f,D,!0),p.left>54*n)I(0,p.left,h,D);if(s-p.right>54*n)I(p.right,s,h,D);if(T(p)>85*n)I(p.left,p.right,h,D);let Q=p.left-(a?12:22)*n,R=-1/0;for(let M of b){let B=m[M.from-1],L=m[M.to-1];if(!B||!L||M.axis!=="y"||Math.abs(B.left-p.left)>W||M.px<=0)continue;let U=(B.bottom+L.top)/2,P=Math.max(U,R+23*n);if(P>=h)P=Math.max(P,h+23*n);if(Math.abs(P-h)<22*n||P-U>17*n)continue;if(Q>=(a?42:60)*n)d(Q,B.bottom,B.left,B.bottom,K,!0),d(Q,L.top,L.left,L.top,K,!0),S(B.bottom,L.top,Q,-1,P);else if(M.px>21*n)S(B.bottom,L.top,Math.max(B.left,L.left)+8*n,1,P);else continue;R=P}for(let M of b){let B=m[M.from-1],L=m[M.to-1];if(!B||!L||M.axis!=="x"||M.px<=0)continue;if(Math.min(A(B),A(L))<(a?18:22)*n)continue;let U=Math.round((Math.max(B.top,L.top)+Math.min(B.bottom,L.bottom))/2);if(Math.abs(U-h)<22*n)continue;d(B.right,B.top,B.right,B.bottom,K,!0),d(L.left,L.top,L.left,L.bottom,K,!0),I(B.right,L.left,U,K)}}function _(){for(let L of m)E(L,D,.38);let p=u.find((L)=>L.edge==="left"),g=u.find((L)=>L.edge==="right"),h=u.find((L)=>L.edge==="centerX"&&L.members.length>=2),Q=u.filter((L)=>L.edge==="left"||L.edge==="right");for(let L of Q.slice(0,12))d(L.at,0,L.at,f,D,!0);if(h)d(h.at,0,h.at,f,D,!0),x(h.at,15*n,\`x \${h.at}\`,D);if(g)x(g.at,f-15*n,\`x \${g.at}\`,D);if(!p||p.members.length<2){let L=u.find((P)=>P.edge==="top"&&P.members.length>1)??u.find((P)=>P.axis==="y"&&P.members.length>1);if(!L)return;d(0,L.at,s,L.at,D,!0);let U=L.at>27*n;for(let{id:P,offset:q}of L.members){let j=m[P-1];if(!j)continue;let V=q?K:D,F=(j.left+j.right)/2,st=L.at+q,xt=L.at+(U?-15:15)*n;E(j,V,.95),d(F,st,F,xt,V),x(F,xt,Ce("y",st,q),V)}return}let R=p.at>=(a?62:89)*n?-1:1,M=-1/0,B=-1/0;for(let L of m){let U=p.members.find((St)=>St.id===L.id);if(!U)continue;let{offset:P}=U,q=P?K:D;E(L,q,.95);let j=u.find((St)=>St.edge==="top"&&St.members.some((He)=>He.id===L.id))?.at??L.top,V=Math.max(j,B+23*n);if(j>=11*n&&V-j<=14*n&&V<f-34*n)d(L.left,j,s-59*n,j,D,!0),d(s-59*n,j,s-31*n,V,D),x(s-31*n,V,\`y \${j}\`,D),B=V;let F=R<0?(L.top+L.bottom)/2:L.top,st=Math.max(R<0?F:F-12*n,M+23*n);if(st-F>17*n)continue;let xt=p.at+R*(a?36:59)*n;d(xt,st,L.left,F,q),x(xt,st,Ce("x",L.left,P),q),M=st}}function v(p){for(let g of p){E(g,D,.95);let h=String(g.id),Q=typeof g.id==="string",R=Q&&T(g)>100*n&&A(g)>55*n,M=Q&&Math.min(T(g),A(g))<12*n&&Math.max(T(g),A(g))>90*n,B=R||M&&A(g)>T(g)?g.top:(g.top+g.bottom)/2,L=y(h)/2,U=R||M&&T(g)>A(g),P=U?g.left+L:(g.left+g.right)/2;if(U&&l.some((q)=>Math.abs(P-q.x)<L+q.tw/2+n&&Math.abs(B-q.y)<22*n))P=g.right-L;x(P,B,h,D)}}function z(p){let{inside:g}=p,Q=g.length>0&&g.length<=4&&g.every((j)=>j.axis===g[0]?.axis)?g.map((j)=>j.px).join("·")+(a?"":" px"):"",R=y(p.id),M=Q?y(Q):0,B=R+(M?M+2*n:0),L=Rt((p.top+p.bottom)/2,11*n,f-11*n),U=[{x:p.left-B-9*n,y:L},{x:p.right+9*n,y:L},{x:p.right-B-4*n,y:p.top+8*n},{x:p.left+4*n,y:p.top-13*n},{x:p.left+4*n,y:p.bottom+13*n}],{x:P,y:q}=U.find(({x:j,y:V})=>j>=n&&j+B<=s-n&&V>=11*n&&V<=f-11*n&&!m.some((F)=>F.bottom-F.top>2&&F.top<V+10*n&&F.bottom>V-10*n&&F.left<j+B&&F.right>j)&&!l.some((F)=>Math.abs(F.y-V)<22*n&&F.x-F.tw/2<j+B&&F.x+F.tw/2>j))??{x:Rt(p.left+4*n,n,s-B-n),y:p.top+13*n};if(P+B<p.left)d(P+B,q,p.left,q,D);if(P>p.right)d(p.right,q,P,q,D);if(x(P+R/2,q,p.id,D,p.id),Q)x(P+B-M/2,q,Q,K,p.id)}function N(){for(let g of t.groups){E(g,D,.95);for(let h of g.members){let Q=m[h-1];if(Q)E(Q,D,.38)}for(let h of g.inside){let Q=m[h.from-1],R=m[h.to-1];if(!Q||!R)continue;if(h.axis==="x"){let M=(Math.max(Q.top,R.top)+Math.min(Q.bottom,R.bottom))/2;d(Q.right,M,R.left,M,K);for(let B of[Q.right,R.left])d(B,M-3*n,B,M+3*n,K)}else{let M=(Math.max(Q.left,R.left)+Math.min(Q.right,R.right))/2;d(M,Q.bottom,M,R.top,K);for(let B of[Q.bottom,R.top])d(M-3*n,B,M+3*n,B,K)}}z(g)}let p=new Set;for(let{inside:g,outside:h}of t.closerOutside){let Q=\`\${h.axis}:\${h.from}:\${h.to}\`;if(g.px-h.px<=W||p.has(Q))continue;let R=m[h.from-1],M=m[h.to-1];if(!R||!M)continue;if(h.axis==="y"){let L=Math.max(R.left,M.left)-7*n;if(L<(a?24:52)*n)continue;S(R.bottom,M.top,L,-1,void 0,ft)}else{let L=Math.max(R.top,M.top)-30*n;if(L<11*n)continue;I(R.right,M.left,L,ft)}p.add(Q)}}function Y(p,g){let{x:h,y:Q,snapX:R,snapY:M}=p,B=!R&&!M;if(R||g&&B){if(d(h,0,h,f,D,!0),g)x(h,Q>f/2?18*n:f-18*n,\`x \${h}\`,D)}if(M||g&&B){if(d(0,Q,s,Q,K,!0),g)x(h>s/2?32*n:s-32*n,Q,\`y \${Q}\`,K)}}function k(p){if(p.kind==="guide")return Y(p.point,!0);if(p.kind==="ruler"){Y(p.a,!1),Y(p.b,!1);let M=Math.min(p.a.x,p.b.x),B=Math.max(p.a.x,p.b.x),L=Math.min(p.a.y,p.b.y),U=Math.max(p.a.y,p.b.y);if(B>M)I(M,B,p.a.y,D);if(U>L)S(L,U,p.b.x,p.b.x<60*n?1:-1);return}let{a:g,b:h}=p;if(E(g,D,1),d(g.left,0,g.left,f,D,!0),d(0,g.top,s,g.top,D,!0),!h)return;E(h,K,1);let Q=Ot(g,h);if(Q){let{inner:M,outer:B}=Q,L=(M.left+M.right)/2,U=(M.top+M.bottom)/2;if(M.left>B.left)I(B.left,M.left,U,D);if(M.right<B.right)I(M.right,B.right,U,D);let P=L<60*n?1:-1;if(M.top>B.top)S(B.top,M.top,L,P);if(M.bottom<B.bottom)S(M.bottom,B.bottom,L,P);return}let R=gt(g,h);if(R.x)I(Math.min(g.right,h.right),Math.max(g.left,h.left),Math.round((Math.max(g.top,h.top)+Math.min(g.bottom,h.bottom))/2),D);if(R.y){let M=Math.min(g.left,h.left);S(Math.min(g.bottom,h.bottom),Math.max(g.top,h.top),M,M<60*n?1:-1)}if(Qt(g,h)){let M=h.right-g.right,B=h.bottom-g.bottom;if(M!==0){let L=Math.round((h.top+h.bottom)/2);I(Math.min(g.right,h.right),Math.max(g.right,h.right),L,D,Tt(M))}else if(R.left!==0){let L=Math.round((h.top+h.bottom)/2);I(Math.min(g.left,h.left),Math.max(g.left,h.left),L,D,Tt(R.left))}if(B!==0){let L=Math.round((h.left+h.right)/2);S(Math.min(g.bottom,h.bottom),Math.max(g.bottom,h.bottom),L,L<60*n?1:-1,void 0,K,Tt(B))}else if(R.top!==0){let L=Math.round((h.left+h.right)/2);S(Math.min(g.top,h.top),Math.max(g.top,h.top),L,L<60*n?1:-1,void 0,K,Tt(R.top))}}}if(e!=="original"){if(e==="spacing"||e==="grid")w(e==="grid");if(C(),!o||o.kind==="regions"&&!o.b){if(e==="ids")v(m);if(e==="boxes"){v(t.boxes);for(let p of t.labelGaps){let g=m[p.label-1],h=t.boxes.find((Q)=>Q.id===p.box);if(!h||!g||h.right-g.right<100*n||p.px<2)continue;S(g.bottom,h.top,h.right-16*n)}}if(e==="groups")N()}if(o)k(o);else if(m.length&&e==="spacing")O();else if(e==="guides")_()}return{u:n,marks:c.concat(l)}}function Wt(t,e,r,o,i){let{width:s,height:f}=t,{u:m,marks:b}=Ft(t,e,r,o,i),u=b.map((n)=>{switch(n.kind){case"grid":{let{size:a,stroke:c,alpha:l}=n;return\`<defs><pattern id="g\${a}" width="\${a}" height="\${a}" patternUnits="userSpaceOnUse">
+          <path d="M0 \${a}V0H\${a}" fill="none" stroke="\${ct}" stroke-width="\${3*c}" opacity="\${l}"/>
+          <path d="M0 \${a}V0H\${a}" fill="none" stroke="\${D}" stroke-width="\${1.5*c}" opacity="\${l}"/>
+        </pattern></defs><rect width="\${s}" height="\${f}" fill="url(#g\${a})"/>\`}case"line":{let{x:a,y:c,x2:l,y2:y,color:d,dashed:x}=n,I=\`M\${a} \${c}L\${l} \${y}\`,S=x?\` stroke-dasharray="\${4*m} \${3*m}" opacity=".82"\`:"";return\`<path d="\${I}" stroke="\${ct}" stroke-width="\${2.5*m}" opacity=".45"/>
+          <path d="\${I}" stroke="\${d}" stroke-width="\${m}"\${S}/>\`}case"outline":{let{box:a,color:c,opacity:l}=n,y=\`x="\${a.left}" y="\${a.top}" width="\${T(a)}" height="\${A(a)}"\`;return\`<g opacity="\${l}"><rect \${y} fill="none" stroke="\${ct}" stroke-width="\${2*m}"/>
+          <rect \${y} fill="\${c}" fill-opacity=".08" stroke="\${c}" stroke-width="\${m}"/></g>\`}case"tag":{let{x:a,y:c,tw:l,color:y,text:d,group:x}=n;return\`<rect\${x?\` data-group="\${x}"\`:""} x="\${a-l/2}" y="\${c-10*m}" width="\${l}" height="\${20*m}" rx="\${4*m}" fill="\${y}" stroke="\${ct}" stroke-width="\${m}"/>
+          <g fill="\${ct}">\${_e(d,a,c,m)}</g>\`}}});return\`<svg xmlns="http://www.w3.org/2000/svg" width="\${s}" height="\${f}" viewBox="0 0 \${s} \${f}">\${u.join("")}</svg>\`}var Dn=64e6;function J(t,e){let r=document.querySelector(t+"#"+e);if(!r)throw Error("Missing "+e);return r}var et=J("div","stage"),Kt=J("img","image"),Pn=J("div","layer"),ut=J("div","hover"),lt=J("span","status"),Ge=J("span","size"),bt=J("select","step"),Ne=J("button","clear"),qt=J("button","snap"),_t=J("div","snap-x"),Ct=J("div","snap-y"),vt=J("input","file"),De=document.querySelectorAll("[data-mode]"),{layout:X,mode:H,step:rt,selection:Z}=window.initial,Pe=window.initial.stem||"screenshot",ot,Gt=!0,It,$t=(t)=>t>0?"+"+t:String(t),Bt=(t)=>typeof t==="number"?"#"+t:t,Vt=()=>et.clientWidth||X.width;function Ue(t){function e(r,o){if(!o)return;let i=o.edge.startsWith("center")?"center":o.edge+" edge",s=o.count>1?\`\${o.count} \${i}s\`:i,f=o.offset?\` (\${$t(o.offset)} px)\`:"";return\`\${r} \${o.at} · \${s}\${f}\`}return[e("x",t.snapX),e("y",t.snapY)].filter(Boolean).join("   /   ")||\`Free · x \${t.x} · y \${t.y} px\`}function Jt(){if(H==="original")return"Original screenshot";if(Z?.kind==="guide")return Ue(Z.point);if(Z?.kind==="ruler"){let{a:t,b:e}=Z;return\`Horizontal \${Math.abs(e.x-t.x)} px · Vertical \${Math.abs(e.y-t.y)} px\`}if(Z?.kind==="regions"){let{a:t,b:e}=Z;if(!e){if("members"in t)return\`\${t.id} · Regions \${t.members.join(", ")} · Select another group or region\`;return\`\${Bt(t.id)} · x \${t.left}, y \${t.top} · \${T(t)} × \${A(t)} px · Pick a second region\`}let r=Et(Z),o=r?.insets;if(o){let{inner:m,outer:b,left:u,top:n,right:a,bottom:c}=o;return\`\${Bt(m)} inside \${Bt(b)} · Left \${u} px · Top \${n} px · Right \${a} px · Bottom \${c} px\`}let i=gt(t,e),s=r?.delta,f=Qt(t,e);return[\`\${Bt(t.id)} → \${Bt(e.id)}\`,i.x&&\`Horizontal gap \${i.x} px\`,i.y&&\`Vertical gap \${i.y} px\`,\`Left \${$t(i.left)} px\`,\`Top \${$t(i.top)} px\`,f&&s&&\`Right \${$t(s.right)} px\`,f&&s&&\`Bottom \${$t(s.bottom)} px\`].filter(Boolean).join(" · ")}if(H==="boxes")return X.boxes.length?"Select two boxes to compare their edges. Click inside a smaller box to select it.":"No distinct flat fills found. Try IDs or drag to measure.";if(!X.regions.length)return"No distinct regions found. Drag to measure.";if(H==="groups"){let t=X.groups[0];if(!t)return"No clear groups found. Use IDs to inspect individual regions.";let e=X.groups.length;It??=Ht(X);let r=It.find((o)=>o.evidence)??It[0];if(r){let{group:o,side:i,inside:s,outside:f,evidence:m}=r,b=[m?.divider&&"rule #"+m.divider,m?.surface&&"enclosure "+m.surface].filter(Boolean);return[o,s.px+" px inside",f.px+" px "+i,...b].join(" · ")}return\`\${e} \${t.source} group\${e===1?"":"s"} · Amber shows internal gaps. Select two units to compare.\`}if(H==="guides")return"Click to pin a guide. Drag between edges to measure.";if(H==="ids")return"Numbers match the JSON region IDs. Select two to compare.";if(H==="grid")return"Drag to measure. Grid starts at the top left.";return"Select two regions to compare, or drag to measure."}function pt(){for(let r of De)r.setAttribute("aria-pressed",String(H===r.dataset.mode));et.classList.toggle("clean",H==="original"),ut.hidden=_t.hidden=Ct.hidden=!0,qt.disabled=H==="original",qt.setAttribute("aria-pressed",String(Gt)),bt.disabled=H!=="spacing"&&H!=="grid",Ne.hidden=!Z;let{focus:t}=X;Ge.classList.toggle("focused",Boolean(t));let e=t?\` · Focus \${t.left},\${t.top} to \${t.right},\${t.bottom}\`:"";Ge.textContent=\`\${X.width} × \${X.height} px\${e}\`,bt.value=String(rt),lt.textContent=Jt(),Pn.innerHTML=Wt(X,H,rt,Z,et.clientWidth||void 0)}function it(){Z=ot=void 0,pt()}if(![...bt.options].some((t)=>Number(t.value)===rt))bt.add(new Option(rt+" px",String(rt)));bt.onchange=()=>{if(rt=Number(bt.value),H==="grid"&&!rt)H="spacing";pt()};for(let t of De)t.onclick=()=>{if(H=jt.find((e)=>t.dataset.mode===e)??"spacing",H==="grid"&&!rt)rt=64;it()};Ne.onclick=it;qt.onclick=()=>{Gt=!Gt,it()};document.onkeydown=(t)=>{if(t.key==="Escape")it()};function te(t){let e=et.getBoundingClientRect(),r=(o,i)=>Math.round(Math.max(0,Math.min(1,o))*i);return{x:r((t.clientX-e.left)/e.width,X.width),y:r((t.clientY-e.top)/e.height,X.height)}}function Xe(t,e){let r=2*X.width/Vt(),o=(i)=>t.x>=i.left-r&&t.x<i.right+r&&t.y>=i.top-r&&t.y<i.bottom+r;if(H==="boxes")return X.boxes.filter(o).sort((i,s)=>nt(i)-nt(s))[0];if(H==="groups"){let i=document.elementFromPoint(e.clientX,e.clientY)?.getAttribute("data-group"),s=i?X.groups.find((f)=>f.id===i):X.groups.find(o);if(s)return s}return X.regions.filter(o).sort((i,s)=>nt(i)-nt(s))[0]}function Nt(t,e){let r=Math.max(W,Math.min(12,6*X.width/Vt()));return Gt&&!e.altKey?ce(X,t,r,H==="boxes"):t}function Ze(t,e){if(!ot||Math.hypot(ot.x-e.x,ot.y-e.y)<=2*X.width/Vt())return!1;let r=Nt(ot,t),o=Nt(e,t);if(Z?.kind==="ruler"&&Z.a.x===r.x&&Z.a.y===r.y&&Z.b.x===o.x&&Z.b.y===o.y&&Boolean(Z.a.snapX)===Boolean(r.snapX)&&Boolean(Z.a.snapY)===Boolean(r.snapY)&&Boolean(Z.b.snapX)===Boolean(o.snapX)&&Boolean(Z.b.snapY)===Boolean(o.snapY))return"unchanged";return Z={kind:"ruler",a:r,b:o},"updated"}et.onpointerdown=(t)=>{if(H==="original"||t.button!==0||!t.isPrimary)return;ot=te(t),et.setPointerCapture(t.pointerId)};et.onpointermove=(t)=>{if(H==="original"||!t.isPrimary)return;let e=te(t);if(ot){if(Ze(t,e)==="updated")pt();return}let r=Nt(e,t);if(_t.hidden=!r.snapX,Ct.hidden=!r.snapY,_t.style.left=100*r.x/X.width+"%",Ct.style.top=100*r.y/X.height+"%",!Z)lt.textContent=r.snapX||r.snapY?Ue(r):Jt();let o=H==="guides"?void 0:Xe(e,t);if(o&&"members"in o&&!Z){let i=o.inside.map((s)=>s.px+" px").join(", ");lt.textContent=\`\${o.id} · Regions \${o.members.join(", ")}\${i?" · Inside "+i:""}\`}if(ut.hidden=!o,o)ut.style.left=100*o.left/X.width+"%",ut.style.top=100*o.top/X.height+"%",ut.style.width=100*T(o)/X.width+"%",ut.style.height=100*A(o)/X.height+"%"};et.onpointerup=(t)=>{if(!ot||!t.isPrimary)return;let e=te(t),r=Ze(t,e);if(r){if(ot=void 0,r==="updated")pt();return}if(H==="guides")Z={kind:"guide",point:Nt(e,t)};else{let o=Xe(e,t);if(!o)return it();if(Z?.kind==="regions"&&!Z.b){if(Z.a.id===o.id)return it();Z.b=o}else Z={kind:"regions",a:o}}ot=void 0,pt()};et.onpointercancel=it;et.onpointerleave=()=>{ut.hidden=_t.hidden=Ct.hidden=!0,lt.textContent=Jt()};function ze(t,e,r){let o=document.createElement("canvas");o.width=e,o.height=r;let i=o.getContext("2d",{alpha:!1});if(!i)throw Error("Canvas unavailable.");return i.fillStyle="white",i.fillRect(0,0,e,r),i.drawImage(t,0,0,e,r),i}async function ee(t){if(!t)return;try{let e=await createImageBitmap(t);try{let{width:r,height:o}=e;if(r*o>Dn){lt.textContent="Screenshot is too large. Capture the relevant viewport or crop it first.";return}let i=ze(e,r,o),s=t.type==="image/jpeg"||t.type==="image/webp";X=Te(i.getImageData(0,0,r,o).data,r,o,void 0,void 0,{lossy:s}),It=void 0,Kt.src=i.canvas.toDataURL(),Pe=t.name.replace(/\\.[^.]+$/,"")||"screenshot",H="spacing",it()}finally{e.close()}}catch{lt.textContent="Could not read the image. Try a PNG, JPEG or WebP."}}J("button","open").onclick=()=>vt.click();vt.onchange=()=>{ee(vt.files?.[0]),vt.value=""};document.ondragover=(t)=>t.preventDefault();document.ondrop=(t)=>{t.preventDefault(),ee(t.dataTransfer?.files[0])};document.onpaste=(t)=>{let e=t.clipboardData,r=e?.files[0]??Array.from(e?.items??[]).find((o)=>o.kind==="file"&&o.type.startsWith("image/"))?.getAsFile();ee(r)};function Ye(t,e){let r=URL.createObjectURL(t),o=document.createElement("a");o.href=r,o.download=Pe+".guides."+e,o.click(),setTimeout(()=>URL.revokeObjectURL(r),1e3)}J("button","json").onclick=()=>{let e=H==="groups"||X.groups.some((o)=>o.source==="specified")?It??=Ht(X):void 0,r=JSON.stringify({...X,groupContext:e,selection:Z,comparison:Et(Z)},null,2);Ye(new Blob([r+\`
+\`],{type:"application/json;charset=utf-8"}),"json")};J("button","png").onclick=async()=>{try{await Kt.decode();let t=ze(Kt,X.width,X.height),e=new Image;e.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(Wt(X,H,rt,Z)),await e.decode(),t.drawImage(e,0,0);let r=await new Promise((o,i)=>t.canvas.toBlob((s)=>s?o(s):i(Error("Export failed")),"image/png"));Ye(r,"png")}catch{lt.textContent="PNG export failed. Try opening the standalone inspector."}};new ResizeObserver(pt).observe(et);pt();})();
 ;
     </script>
   </body>

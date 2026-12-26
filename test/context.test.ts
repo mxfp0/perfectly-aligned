@@ -114,3 +114,19 @@ test("excludes decoration outside the shared lane and a surface shared with the 
     { group: "G1", side: "after", inside: vertical(2, 3, 10), outside: vertical(3, 4, 14) },
   ]);
 });
+
+test("tolerates a 1 px border discrepancy between an enclosing region and its surface", () => {
+  const next = region(4, 20, 64, 120, 80);
+  // Enclosing foreground region differs by 1 px from the flood-filled surface box.
+  const containerRegion = region(1, 14, 14, 111, 56);
+  const boxes: Surface[] = [{ id: "B1", left: 15, top: 15, right: 110, bottom: 55 }];
+  expect(context([containerRegion, title, subtitle, next], "2,3", boxes)).toEqual([
+    {
+      group: "G1",
+      side: "after",
+      inside: vertical(2, 3, 10),
+      outside: vertical(3, 4, 14),
+      evidence: { surface: "B1" },
+    },
+  ]);
+});

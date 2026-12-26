@@ -9,16 +9,18 @@ function image({ data, width, height }: Screenshot) {
 
 run({
   async read(path) {
+    const input = sharp(path);
+    const { format } = await input.metadata();
     const {
       data,
       info: { width, height },
-    } = await sharp(path)
+    } = await input
       .autoOrient()
       .flatten({ background: "white" })
       .ensureAlpha()
       .raw()
       .toBuffer({ resolveWithObject: true });
-    return { data, width, height };
+    return { data, width, height, lossy: format === "jpeg" || format === "webp" || format === "heif" };
   },
   async draw(frame, layout, mode, step, selection) {
     const layer = Buffer.from(overlay(layout, mode, step, selection));

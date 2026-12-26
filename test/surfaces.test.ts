@@ -195,3 +195,36 @@ test("perpendicular progress bars are combined while adjacent controls stay sepa
   expect(boxes).toContainEqual(expect.objectContaining({ left: 306, top: 24, right: 322, bottom: 208 }));
   expect(boxes.some(b => b.top === 100 && b.left === 18 && b.right === 288)).toBe(false);
 });
+
+test("three-segment stacked bars and small-fill progress bars combine into a single track", async () => {
+  const { boxes } = await shapes(`
+    <rect x="20" y="30" width="90" height="16" fill="#275def"/>
+    <rect x="110" y="30" width="150" height="16" fill="#e06d53"/>
+    <rect x="260" y="30" width="60" height="16" fill="#35a87a"/>
+    <rect x="20" y="90" width="12" height="16" fill="#275def"/>
+    <rect x="32" y="90" width="228" height="16" fill="#caccef"/>
+  `);
+  expect(boxes).toContainEqual(expect.objectContaining({ left: 20, top: 30, right: 320, bottom: 46 }));
+  expect(boxes).toContainEqual(expect.objectContaining({ left: 20, top: 90, right: 260, bottom: 106 }));
+});
+
+test("JPEG-compressed flat cards and buttons still resolve background and surfaces", async () => {
+  const jpeg = await sharp(example).jpeg({ quality: 85 }).toBuffer();
+  const { data, info } = await sharp(jpeg).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const layout = analyze(data, info.width, info.height, undefined, undefined, { lossy: true });
+  const button = layout.boxes.find(b => Math.abs(b.left - 208) <= 2 && Math.abs(b.right - 304) <= 2);
+  expect(button).toBeDefined();
+  expect(Math.abs(button!.top - 125)).toBeLessThanOrEqual(2);
+  expect(Math.abs(button!.bottom - 161)).toBeLessThanOrEqual(2);
+});
+
+test("boxes-only snap uses shared box guides", async () => {
+  const layout = await shapes(`
+    <rect x="40" y="20" width="120" height="36" rx="6" fill="#3542aa"/>
+    <rect x="40" y="76" width="120" height="36" rx="6" fill="#3542aa"/>
+    <rect x="43" y="132" width="120" height="36" rx="6" fill="#3542aa"/>
+  `);
+  const snapped = snapPoint(layout, { x: 43, y: 150 }, 8, true);
+  expect(snapped.x).toBe(40);
+  expect(snapped.snapX).toMatchObject({ source: "shared", edge: "left", count: 3, offset: 3 });
+});

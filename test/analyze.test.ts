@@ -278,3 +278,93 @@ test("the supplied screenshot has reproducible gutters, text gaps and visible ed
     }
   }
 });
+
+test("centered and RTL multi-line paragraphs and short trailing words stay grouped", () => {
+  function textLine(left: number, right: number, y: number, h = 14): Rect[] {
+    const glyphs: Rect[] = [];
+    for (let x = left; x + 6 <= right; x += 10) glyphs.push([x, y, 6, h]);
+    if (!glyphs.length || glyphs.at(-1)![0] + 6 < right) glyphs.push([Math.max(left, right - 6), y, 6, h]);
+    return glyphs;
+  }
+  // Centered 3-line block (width 180, 120, 40 centered around x=200).
+  const centered = scan([
+    ...textLine(110, 290, 30),
+    ...textLine(140, 260, 50),
+    ...textLine(180, 220, 70),
+  ]);
+  expect(centered.regions).toHaveLength(1);
+  expect(centered.regions[0]?.lines).toHaveLength(3);
+
+  // Right-aligned (RTL) 3-line block sharing right edge x=350, ending with a short trailing word.
+  const rtl = scan([
+    ...textLine(180, 350, 30),
+    ...textLine(220, 350, 50),
+    ...textLine(334, 350, 70),
+  ]);
+  expect(rtl.regions).toHaveLength(1);
+  expect(rtl.regions[0]?.lines).toHaveLength(3);
+  expect(rtl.regions[0]?.right).toBe(350);
+
+  // Deferred alignment lock: two equal-width lines followed by a narrower centered third line.
+  const deferredCenter = scan([
+    ...textLine(100, 260, 30),
+    ...textLine(100, 260, 50),
+    ...textLine(140, 220, 70),
+  ]);
+  expect(deferredCenter.regions).toHaveLength(1);
+  expect(deferredCenter.regions[0]?.lines).toHaveLength(3);
+});
+
+test("full-bleed faint dividers keep their exact edge-to-edge endpoints and tiny images never crash", () => {
+  const fullRule = scan([[0, 60, 400, 1, 224]]);
+  expect(fullRule.regions).toEqual([{ id: 1, left: 0, top: 60, right: 400, bottom: 61 }]);
+
+  for (const [w, h] of [
+    [1, 1],
+    [4, 4],
+    [8, 8],
+  ] as const) {
+    const data = new Uint8Array(w * h * 4).fill(255);
+    expect(analyze(data, w, h)).toMatchObject({ width: w, height: h, regions: [], boxes: [] });
+  }
+});
+
+test("densest-window guide clustering keeps a 1 px misaligned peer even with a left outlier", () => {
+  // Outlier at x=100, five aligned items at x=104, and one 1 px misaligned item at x=105.
+  const layout = scan([
+    [100, 10, 60, 20],
+    [104, 40, 60, 20],
+    [104, 70, 60, 20],
+    [104, 100, 60, 20],
+    [104, 130, 60, 20],
+    [104, 160, 60, 20],
+    [105, 190, 60, 20],
+  ]);
+  const rail = layout.guides.find(g => g.edge === "left" && g.at === 104);
+  expect(rail).toBeDefined();
+  expect(rail?.members).toContainEqual({ id: 7, offset: 1 });
+  expect(rail?.members).toHaveLength(6);
+});
+
+test("overlapping non-nested pair renders signed edge delta tags and labels escape safely", async () => {
+  const { labelPaths } = await import("../src/labels");
+  const svgSnippet = labelPaths("12 <?>", 50, 50, 1);
+  expect(svgSnippet).not.toContain('d="undefined"');
+  expect(svgSnippet).toContain("&lt;?&gt;");
+
+  const a = { id: 1, left: 20, top: 20, right: 84, bottom: 84 };
+  const b = { id: 2, left: 60, top: 70, right: 92, bottom: 89 };
+  const layout = scan([]);
+  const { marks } = plot(layout, "boxes", 0, { kind: "regions", a, b });
+  const tags = marks.filter(m => m.kind === "tag").map(m => m.text);
+  expect(tags).toContain("+8 px");
+  expect(tags).toContain("+5 px");
+
+  // Touching (0 px gap) non-overlapping boxes must NOT trigger overlap delta tags.
+  const flushA = { id: 1, left: 20, top: 20, right: 120, bottom: 60 };
+  const flushB = { id: 2, left: 120, top: 20, right: 220, bottom: 60 };
+  const flushTags = plot(layout, "boxes", 0, { kind: "regions", a: flushA, b: flushB }).marks.filter(
+    m => m.kind === "tag",
+  );
+  expect(flushTags).toEqual([]);
+});

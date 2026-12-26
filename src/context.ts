@@ -1,5 +1,15 @@
 import type { Layout } from "./analyze";
-import { heightOf, widthOf, type Axis, type Box, type Gap, type Region } from "./geometry";
+import {
+  areaOf,
+  containsBox,
+  heightOf,
+  strictlyEncloses,
+  widthOf,
+  type Axis,
+  type Box,
+  type Gap,
+  type Region,
+} from "./geometry";
 import { divider } from "./guides";
 import type { Surface } from "./surfaces";
 
@@ -8,7 +18,9 @@ const edges = {
   y: ["top", "bottom", "left", "right"],
 } as const;
 
-type Boundary = {
+const ENCLOSURE_MATCH_TOLERANCE = 2;
+
+export type Boundary = {
   group: string;
   side: "before" | "after";
   inside: Gap;
@@ -16,20 +28,16 @@ type Boundary = {
   evidence?: { divider?: number; surface?: Surface["id"] };
 };
 
-const boxKey = ({ left, top, right, bottom }: Box) => `${left},${top},${right},${bottom}`;
-const area = (box: Box) => widthOf(box) * heightOf(box);
-
-function encloses(outer: Box, inner: Box) {
+function matchesSurface(region: Box, surface: Box): boolean {
   return (
-    outer.left <= inner.left &&
-    outer.top <= inner.top &&
-    outer.right >= inner.right &&
-    outer.bottom >= inner.bottom &&
-    area(outer) > area(inner)
+    Math.abs(region.left - surface.left) <= ENCLOSURE_MATCH_TOLERANCE &&
+    Math.abs(region.right - surface.right) <= ENCLOSURE_MATCH_TOLERANCE &&
+    Math.abs(region.top - surface.top) <= ENCLOSURE_MATCH_TOLERANCE &&
+    Math.abs(region.bottom - surface.bottom) <= ENCLOSURE_MATCH_TOLERANCE
   );
 }
 
-function crossesAxis(box: Box, axis: Axis) {
+function crossesAxis(box: Box, axis: Axis): boolean {
   return divider(box) && (axis === "x" ? heightOf(box) > widthOf(box) : widthOf(box) > heightOf(box));
 }
 
@@ -41,15 +49,13 @@ export function groupContext({
   const observations: Boundary[] = [];
   if (!groups.length) return observations;
   const byId = new Map(regions.map(region => [region.id, region]));
-  const keys = new Map(regions.map(region => [region.id, boxKey(region)]));
-  const surfaces = boxes.toSorted((a, b) => area(a) - area(b) || a.id.localeCompare(b.id));
+  const surfaces = boxes.toSorted((a, b) => areaOf(a) - areaOf(b) || a.id.localeCompare(b.id));
 
   for (const group of groups) {
     const memberIds = new Set(group.members);
     const members = group.members.map(id => byId.get(id)).filter((region): region is Region => !!region);
     if (members.length < 2 || members.length !== group.members.length || members.some(divider)) continue;
-    const enclosing = surfaces.filter(surface => encloses(surface, group));
-    const enclosureKeys = new Set(enclosing.map(boxKey));
+    const enclosing = surfaces.filter(surface => strictlyEncloses(surface, group));
 
     for (const axis of ["x", "y"] as const) {
       const [start, end, near, far] = edges[axis];
@@ -61,13 +67,14 @@ export function groupContext({
         laneEnd = Math.min(laneEnd, member[far]);
       }
       // A single lane and nonoverlapping projections give each end one inward neighbor.
-      if (laneStart >= laneEnd || ordered.some((member, i) => i > 0 && member[start] < ordered[i - 1]![end]))
+      if (laneStart >= laneEnd || ordered.some((member, i) => i > 0 && member[start] < ordered[i - 1]![end])) {
         continue;
+      }
 
       const others = regions.filter(
         region =>
           !memberIds.has(region.id) &&
-          !enclosureKeys.has(keys.get(region.id)!) &&
+          !(containsBox(region, group, ENCLOSURE_MATCH_TOLERANCE) && enclosing.some(s => matchesSurface(region, s))) &&
           region[near] < laneEnd &&
           region[far] > laneStart,
       );
@@ -83,8 +90,9 @@ export function groupContext({
         if (
           inside.px > 0 &&
           others.some(region => region[start] < insideTo[start] && region[end] > insideFrom[end])
-        )
+        ) {
           continue;
+        }
 
         const member = before ? insideFrom : insideTo;
         let neighbor: Region | undefined;

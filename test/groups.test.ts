@@ -66,3 +66,30 @@ test("the group overlay keeps the measured form labels readable at phone and des
     }
   }
 });
+
+test("closerOutside flags both columns beneath a wide spanning header and plots both marks", () => {
+  const width = 520;
+  const height = 220;
+  const pixels = new Uint8ClampedArray(width * height * 4).fill(255);
+  const paint = (left: number, top: number, right: number, bottom: number) => {
+    for (let y = top; y < bottom; y++) {
+      for (let x = left; x < right; x++) pixels.set([20, 20, 20, 255], (y * width + x) * 4);
+    }
+  };
+  // Wide header spanning both columns at y=20..40.
+  paint(80, 20, 480, 40);
+  // Right column sits 5 px below header; left column sits 8 px below header.
+  // Both groups have a 24 px internal gap, so the header is closer than the internal gap for BOTH.
+  paint(90, 48, 180, 60);
+  paint(90, 84, 240, 124);
+  paint(310, 45, 400, 57);
+  paint(310, 81, 460, 121);
+  const layout = analyze(pixels, width, height, ["2,4", "3,5"]);
+  expect(layout.closerOutside.map(c => c.group).sort()).toEqual(["G1", "G2"]);
+  const violetTags = plot(layout, "groups", 0).marks.filter(
+    (m): m is Extract<typeof m, { kind: "tag" }> => m.kind === "tag" && m.color === "#d6b6ff",
+  );
+  expect(violetTags.map(t => t.text).sort()).toEqual(["5 px", "8 px"]);
+  const rightColTag = violetTags.find(t => t.text === "5 px")!;
+  expect(rightColTag.x).toBeGreaterThan(220);
+});

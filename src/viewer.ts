@@ -1,14 +1,17 @@
 import { analyze, type Layout } from "./analyze";
+import { between, compare, overlaps, type Selection } from "./compare";
 import { groupContext } from "./context";
-import { heightOf, widthOf, type Box } from "./geometry";
-import { between, compare, modes, overlay, type Mode, type Selection } from "./overlay";
+import { areaOf, heightOf, widthOf, type Box } from "./geometry";
 import { alignmentTolerance, snapPoint, type Point, type Snap } from "./guides";
+import { modes, overlay, type Mode } from "./overlay";
 
 declare global {
   interface Window {
-    initial: { layout: Layout; mode: Mode; step: number; selection?: Selection };
+    initial: { layout: Layout; mode: Mode; step: number; selection?: Selection; stem?: string };
   }
 }
+
+const MAX_PIXELS = 64_000_000;
 
 function get<K extends keyof HTMLElementTagNameMap>(tag: K, id: string) {
   const element = document.querySelector<HTMLElementTagNameMap[K]>(tag + "#" + id);
@@ -16,27 +19,29 @@ function get<K extends keyof HTMLElementTagNameMap>(tag: K, id: string) {
   return element;
 }
 
-const stage = get("div", "stage"),
-  image = get("img", "image");
-const layer = get("div", "layer"),
-  hover = get("div", "hover");
-const status = get("span", "status"),
-  size = get("span", "size");
-const stepMenu = get("select", "step"),
-  clear = get("button", "clear");
-const magnet = get("button", "snap"),
-  snapX = get("div", "snap-x"),
-  snapY = get("div", "snap-y");
+const stage = get("div", "stage");
+const image = get("img", "image");
+const layer = get("div", "layer");
+const hover = get("div", "hover");
+const status = get("span", "status");
+const size = get("span", "size");
+const stepMenu = get("select", "step");
+const clear = get("button", "clear");
+const magnet = get("button", "snap");
+const snapX = get("div", "snap-x");
+const snapY = get("div", "snap-y");
 const fileInput = get("input", "file");
 const buttons = document.querySelectorAll<HTMLButtonElement>("[data-mode]");
 let { layout, mode, step, selection } = window.initial;
+let stem = window.initial.stem || "screenshot";
 let start: Point | undefined;
 let snapping = true;
-let stem = "screenshot";
 let boundaries: ReturnType<typeof groupContext> | undefined;
 
 const signed = (n: number) => (n > 0 ? "+" + n : String(n));
 const itemName = (id: string | number) => (typeof id === "number" ? "#" + id : id);
+const stageWidth = () => stage.clientWidth || layout.width;
+
 function describeGuide(point: Point) {
   function label(axis: string, guide?: Snap) {
     if (!guide) return;
@@ -64,26 +69,32 @@ function describe() {
       if ("members" in a) return `${a.id} · Regions ${a.members.join(", ")} · Select another group or region`;
       return `${itemName(a.id)} · x ${a.left}, y ${a.top} · ${widthOf(a)} × ${heightOf(a)} px · Pick a second region`;
     }
-    const insets = compare(selection)?.insets;
+    const comparison = compare(selection);
+    const insets = comparison?.insets;
     if (insets) {
       const { inner, outer, left, top, right, bottom } = insets;
       return `${itemName(inner)} inside ${itemName(outer)} · Left ${left} px · Top ${top} px · Right ${right} px · Bottom ${bottom} px`;
     }
     const gap = between(a, b);
+    const delta = comparison?.delta;
+    const overlap = overlaps(a, b);
     return [
       `${itemName(a.id)} → ${itemName(b.id)}`,
       gap.x && `Horizontal gap ${gap.x} px`,
       gap.y && `Vertical gap ${gap.y} px`,
       `Left ${signed(gap.left)} px`,
       `Top ${signed(gap.top)} px`,
+      overlap && delta && `Right ${signed(delta.right)} px`,
+      overlap && delta && `Bottom ${signed(delta.bottom)} px`,
     ]
       .filter(Boolean)
       .join(" · ");
   }
-  if (mode === "boxes")
+  if (mode === "boxes") {
     return layout.boxes.length
       ? "Select two boxes to compare their edges. Click inside a smaller box to select it."
       : "No distinct flat fills found. Try IDs or drag to measure.";
+  }
   if (!layout.regions.length) return "No distinct regions found. Drag to measure.";
   if (mode === "groups") {
     const first = layout.groups[0];
@@ -116,11 +127,12 @@ function draw() {
   stepMenu.disabled = mode !== "spacing" && mode !== "grid";
   clear.hidden = !selection;
   const { focus } = layout;
+  size.classList.toggle("focused", Boolean(focus));
   const area = focus ? ` · Focus ${focus.left},${focus.top} to ${focus.right},${focus.bottom}` : "";
   size.textContent = `${layout.width} × ${layout.height} px${area}`;
   stepMenu.value = String(step);
   status.textContent = describe();
-  layer.innerHTML = overlay(layout, mode, step, selection, stage.clientWidth);
+  layer.innerHTML = overlay(layout, mode, step, selection, stage.clientWidth || undefined);
 }
 
 function reset() {
@@ -160,31 +172,50 @@ function locationOf(event: PointerEvent): Point {
     y: local((event.clientY - rect.top) / rect.height, layout.height),
   };
 }
+
 function hit(point: Point, event: PointerEvent) {
-  const pad = (2 * layout.width) / stage.clientWidth;
+  const pad = (2 * layout.width) / stageWidth();
   const contains = (r: Box) =>
     point.x >= r.left - pad && point.x < r.right + pad && point.y >= r.top - pad && point.y < r.bottom + pad;
   if (mode === "boxes") {
-    const area = (r: Box) => widthOf(r) * heightOf(r);
-    return layout.boxes.filter(contains).sort((a, b) => area(a) - area(b))[0];
+    return layout.boxes.filter(contains).sort((a, b) => areaOf(a) - areaOf(b))[0];
   }
   if (mode === "groups") {
     const id = document.elementFromPoint(event.clientX, event.clientY)?.getAttribute("data-group");
     const group = id ? layout.groups.find(g => g.id === id) : layout.groups.find(contains);
     if (group) return group;
   }
-  return layout.regions.find(contains);
+  return layout.regions.filter(contains).sort((a, b) => areaOf(a) - areaOf(b))[0];
 }
+
 function target(point: Point, event: PointerEvent) {
-  const radius = Math.max(alignmentTolerance, Math.min(12, (6 * layout.width) / stage.clientWidth));
+  const radius = Math.max(alignmentTolerance, Math.min(12, (6 * layout.width) / stageWidth()));
   return snapping && !event.altKey ? snapPoint(layout, point, radius, mode === "boxes") : point;
 }
-function drag(event: PointerEvent, point: Point) {
-  if (!start || Math.hypot(start.x - point.x, start.y - point.y) <= (2 * layout.width) / stage.clientWidth)
+
+function drag(event: PointerEvent, point: Point): "unchanged" | "updated" | false {
+  if (!start || Math.hypot(start.x - point.x, start.y - point.y) <= (2 * layout.width) / stageWidth()) {
     return false;
-  selection = { kind: "ruler", a: target(start, event), b: target(point, event) };
-  return true;
+  }
+  const a = target(start, event);
+  const b = target(point, event);
+  if (
+    selection?.kind === "ruler" &&
+    selection.a.x === a.x &&
+    selection.a.y === a.y &&
+    selection.b.x === b.x &&
+    selection.b.y === b.y &&
+    Boolean(selection.a.snapX) === Boolean(a.snapX) &&
+    Boolean(selection.a.snapY) === Boolean(a.snapY) &&
+    Boolean(selection.b.snapX) === Boolean(b.snapX) &&
+    Boolean(selection.b.snapY) === Boolean(b.snapY)
+  ) {
+    return "unchanged";
+  }
+  selection = { kind: "ruler", a, b };
+  return "updated";
 }
+
 stage.onpointerdown = event => {
   if (mode === "original" || event.button !== 0 || !event.isPrimary) return;
   start = locationOf(event);
@@ -194,7 +225,7 @@ stage.onpointermove = event => {
   if (mode === "original" || !event.isPrimary) return;
   const point = locationOf(event);
   if (start) {
-    if (drag(event, point)) draw();
+    if (drag(event, point) === "updated") draw();
     return;
   }
   const guide = target(point, event);
@@ -219,9 +250,10 @@ stage.onpointermove = event => {
 stage.onpointerup = event => {
   if (!start || !event.isPrimary) return;
   const point = locationOf(event);
-  if (drag(event, point)) {
+  const dragged = drag(event, point);
+  if (dragged) {
     start = undefined;
-    draw();
+    if (dragged === "updated") draw();
     return;
   }
   if (mode === "guides") {
@@ -257,23 +289,32 @@ function canvasFor(source: ImageBitmap | HTMLImageElement, width: number, height
   return ctx;
 }
 
-async function openFile(file?: File) {
+async function openFile(file?: File | null) {
   if (!file) return;
   try {
     const bitmap = await createImageBitmap(file);
-    const { width, height } = bitmap;
-    const ctx = canvasFor(bitmap, width, height);
-    bitmap.close();
-    layout = analyze(ctx.getImageData(0, 0, width, height).data, width, height);
-    boundaries = undefined;
-    image.src = ctx.canvas.toDataURL();
-    stem = file.name.replace(/\.[^.]+$/, "");
-    mode = "spacing";
-    reset();
+    try {
+      const { width, height } = bitmap;
+      if (width * height > MAX_PIXELS) {
+        status.textContent = "Screenshot is too large. Capture the relevant viewport or crop it first.";
+        return;
+      }
+      const ctx = canvasFor(bitmap, width, height);
+      const lossy = file.type === "image/jpeg" || file.type === "image/webp";
+      layout = analyze(ctx.getImageData(0, 0, width, height).data, width, height, undefined, undefined, { lossy });
+      boundaries = undefined;
+      image.src = ctx.canvas.toDataURL();
+      stem = file.name.replace(/\.[^.]+$/, "") || "screenshot";
+      mode = "spacing";
+      reset();
+    } finally {
+      bitmap.close();
+    }
   } catch {
     status.textContent = "Could not read the image. Try a PNG, JPEG or WebP.";
   }
 }
+
 get("button", "open").onclick = () => fileInput.click();
 fileInput.onchange = () => {
   void openFile(fileInput.files?.[0]);
@@ -285,15 +326,24 @@ document.ondrop = event => {
   void openFile(event.dataTransfer?.files[0]);
 };
 document.onpaste = event => {
-  void openFile(event.clipboardData?.files[0]);
+  const data = event.clipboardData;
+  const file =
+    data?.files[0] ??
+    Array.from(data?.items ?? [])
+      .find(item => item.kind === "file" && item.type.startsWith("image/"))
+      ?.getAsFile();
+  void openFile(file);
 };
 
-function save(url: string, extension: string) {
+function saveBlob(blob: Blob, extension: string) {
+  const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
   link.download = stem + ".guides." + extension;
   link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
 get("button", "json").onclick = () => {
   const grouped = mode === "groups" || layout.groups.some(group => group.source === "specified");
   const context = grouped ? (boundaries ??= groupContext(layout)) : undefined;
@@ -302,7 +352,7 @@ get("button", "json").onclick = () => {
     null,
     2,
   );
-  save("data:application/json;charset=utf-8," + encodeURIComponent(report), "json");
+  saveBlob(new Blob([report + "\n"], { type: "application/json;charset=utf-8" }), "json");
 };
 get("button", "png").onclick = async () => {
   try {
@@ -312,7 +362,10 @@ get("button", "png").onclick = async () => {
     svg.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(overlay(layout, mode, step, selection));
     await svg.decode();
     ctx.drawImage(svg, 0, 0);
-    save(ctx.canvas.toDataURL(), "png");
+    const blob = await new Promise<Blob>((resolve, reject) =>
+      ctx.canvas.toBlob(result => (result ? resolve(result) : reject(new Error("Export failed"))), "image/png"),
+    );
+    saveBlob(blob, "png");
   } catch {
     status.textContent = "PNG export failed. Try opening the standalone inspector.";
   }

@@ -5,14 +5,46 @@ export type Gap<Id = number> = { axis: Axis; from: Id; to: Id; px: number };
 
 export const widthOf = (box: Box) => box.right - box.left;
 export const heightOf = (box: Box) => box.bottom - box.top;
+export const areaOf = (box: Box) => widthOf(box) * heightOf(box);
+export const centerXOf = (box: Box) => (box.left + box.right) / 2;
+export const centerYOf = (box: Box) => (box.top + box.bottom) / 2;
+export const boxKey = ({ left, top, right, bottom }: Box) => `${left},${top},${right},${bottom}`;
+
+export function offsetBox<T extends Box>(box: T, dx: number, dy: number): T {
+  return {
+    ...box,
+    left: box.left + dx,
+    right: box.right + dx,
+    top: box.top + dy,
+    bottom: box.bottom + dy,
+  };
+}
+
+export function containsBox(outer: Box, inner: Box, tolerance = 0): boolean {
+  return (
+    outer.left <= inner.left + tolerance &&
+    outer.top <= inner.top + tolerance &&
+    outer.right >= inner.right - tolerance &&
+    outer.bottom >= inner.bottom - tolerance
+  );
+}
+
+export function strictlyEncloses(outer: Box, inner: Box): boolean {
+  return containsBox(outer, inner) && areaOf(outer) > areaOf(inner);
+}
 
 export function bounds(boxes: Box[]): Box {
-  return {
-    left: Math.min(...boxes.map(b => b.left)),
-    top: Math.min(...boxes.map(b => b.top)),
-    right: Math.max(...boxes.map(b => b.right)),
-    bottom: Math.max(...boxes.map(b => b.bottom)),
-  };
+  let left = Infinity;
+  let top = Infinity;
+  let right = -Infinity;
+  let bottom = -Infinity;
+  for (const b of boxes) {
+    if (b.left < left) left = b.left;
+    if (b.top < top) top = b.top;
+    if (b.right > right) right = b.right;
+    if (b.bottom > bottom) bottom = b.bottom;
+  }
+  return { left, top, right, bottom };
 }
 
 export function neighbors<Id>(regions: (Box & { id: Id })[]): Gap<Id>[] {
