@@ -58,7 +58,9 @@ def verify(root):
                 assert other["bounds"] == item["bounds"]
     roster = load(root / "enrollment.json")
     assert len(roster) == len({r["label"] for r in roster}) == 48
-    assert {r["label"] for r in roster} == {p.name for p in (root / "runs").iterdir()}
+    assert {r["label"] for r in roster} == {
+        p.name for p in (root / "runs").iterdir() if p.is_dir() and not p.name.startswith(".")
+    }
     checked = {}
     for entry in roster:
         run = root / "runs" / entry["label"]

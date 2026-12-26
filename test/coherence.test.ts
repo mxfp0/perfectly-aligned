@@ -62,3 +62,39 @@ test("panel checks separate a genuine visual boundary from a shorter gap", async
   expect(units({ bounds }, regions)).toEqual([1, 2, 3]);
   expect(units({ bounds }, [{ id: 1, left: 0, right: 64, top: 1, bottom: 20 }])).toEqual([null, null, null]);
 });
+
+test("Python panel verifier agrees with TypeScript judge on valid and invalid answers", async () => {
+  const { judge } = await import("../benchmark/coherence/panels");
+  const item = { id: "field", owner: 1, family: "report" } as const;
+  const cases: unknown[] = [
+    [answer],
+    [{ ...answer, owner: true }],
+    [{ ...answer, action: "invalid" }],
+    [{ ...answer, evidence: "   " }],
+    [{ ...answer, cue: "true" }],
+    [answer, answer],
+    [],
+    null,
+    ["not-an-object"],
+  ];
+  const py = Bun.spawnSync(
+    [
+      "python3",
+      "-B",
+      "-c",
+      `import json, sys, importlib.util
+spec = importlib.util.spec_from_file_location("vp", "benchmark/coherence/verify-panels.py")
+mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+payload = json.loads(sys.stdin.read())
+out = [list(mod.judge_panel(c, payload["item"])) for c in payload["cases"]]
+print(json.dumps(out))`,
+    ],
+    { stdin: Buffer.from(JSON.stringify({ item, cases })) },
+  );
+  expect(py.exitCode).toBe(0);
+  const pyResults = JSON.parse(py.stdout.toString()) as [boolean, boolean, boolean, boolean][];
+  cases.forEach((raw, i) => {
+    const ts = judge(item, raw);
+    expect(pyResults[i]).toEqual([ts.valid, ts.correctOwner, ts.correctCue, ts.both]);
+  });
+});

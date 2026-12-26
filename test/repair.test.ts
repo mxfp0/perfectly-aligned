@@ -35,6 +35,27 @@ test("CSS repair benchmark scores only the allowed length values", () => {
   expect(edits({ a: 1 }, { a: 1 }, { a: 2 })).toMatchObject({ clean: true, unnecessary: ["a"] });
 });
 
+test("repair audit ignores commented CSS custom properties and readdirDirs skips dotfiles", async () => {
+  const { parseLengths } = await import("../benchmark/repair/audit");
+  const { readdirDirs } = await import("../benchmark/shared");
+  const commented =
+    "/* --old: 99px; */ :root {\n" +
+    Array.from({ length: 11 }, (_, i) => `  --p${i}: ${i + 1}px;`).join("\n") +
+    "\n}";
+  expect(Object.keys(parseLengths(commented))).toHaveLength(11);
+
+  const dir = await mkdtemp(join(tmpdir(), "readdir-dirs-"));
+  try {
+    await mkdir(join(dir, "run-a"));
+    await mkdir(join(dir, ".hidden"));
+    await writeFile(join(dir, ".DS_Store"), "junk");
+    await writeFile(join(dir, "notes.txt"), "junk");
+    expect(await readdirDirs(dir)).toEqual(["run-a"]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("pixel comparison counts changed RGBA and missing area exactly", () => {
   function frame(width: number, height: number, color = 0) {
     const pic = new PNG({ width, height });

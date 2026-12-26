@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { pages } from "./pages";
 import { sha } from "../cases";
+import { fingerprint } from "../shared";
 import { digest, json } from "./core";
 import { join } from "node:path";
 
@@ -26,11 +27,7 @@ A developer needs this page to match the supplied reference screenshots at deskt
 
 export const tasks = pages.slice(1);
 export const repeats = [pages[1], pages[4]] as const;
-export async function fingerprint(path: string) {
-  const files = ["SKILL.md", "agents/openai.yaml", "scripts/measure.cjs"];
-  const hashes = await Promise.all(files.map(name => digest(join(path, "perfectly-aligned", name))));
-  return sha(hashes.join("/"));
-}
+export { fingerprint };
 
 export async function plan(dir: string, model: unknown = defaultModel) {
   assert(model === defaultModel || model === luna, "Unknown CSS repair model");

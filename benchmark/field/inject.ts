@@ -81,6 +81,11 @@ async function restore(locator: Locator, style: string | null) {
 async function checkDiff(clean: Buffer, screen: Buffer, moves: Move[], scale: number) {
   const decode = (png: Buffer) => sharp(png).removeAlpha().raw().toBuffer({ resolveWithObject: true });
   const [a, b] = await Promise.all([decode(clean), decode(screen)]);
+  if (a.info.width !== b.info.width || a.info.height !== b.info.height || a.info.channels !== b.info.channels) {
+    throw Error(
+      `Screenshot dimensions changed: ${a.info.width}x${a.info.height} vs ${b.info.width}x${b.info.height}`,
+    );
+  }
   const { width, channels } = a.info;
   let stray = 0;
   const halo = 8 * scale;
@@ -93,7 +98,11 @@ async function checkDiff(clean: Buffer, screen: Buffer, moves: Move[], scale: nu
     const move = moves.find(m => inside(m.moved, 0) || inside(m.before, 0));
     if (move) {
       // Only count visible signal. A full-width text box can contain a separate, stationary link.
-      const contrast = Math.max(...[0, 1, 2].map(k => Math.abs(a.data[i + k]! - b.data[i + k]!)));
+      const contrast = Math.max(
+        Math.abs(a.data[i]! - b.data[i]!),
+        Math.abs(a.data[i + 1]! - b.data[i + 1]!),
+        Math.abs(a.data[i + 2]! - b.data[i + 2]!),
+      );
       if (contrast < 24) continue;
       move.changed++;
       const r = move.hit;

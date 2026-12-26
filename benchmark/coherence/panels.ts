@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { copyFile, cp, mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
+import { copyFile, cp, mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { canonical, asCsv } from "../analysis";
 import { sha, shuffled } from "../cases";
+import { readdirDirs, readJson, readText, storeJson } from "../shared";
 import { brief, digest, fingerprint, models, type Model } from "./protocol";
 import type { Case } from "./types";
 import type { Box, Region } from "../../src/geometry";
@@ -30,10 +31,9 @@ const enrollment = Array.from({ length: 4 }, (_, i) =>
   .flat()
   .map((entry, i) => ({ ...entry, label: "pa" + String(i + 1).padStart(2, "0") }));
 const enclosed = ["calendar", "report"];
-const save = (path: string, data: unknown) =>
-  writeFile(path, JSON.stringify(data, null, 2) + "\n", { flag: "wx" });
-const read = (path: string) => readFile(path, "utf8");
-const json = (...parts: string[]) => Bun.file(join(...parts)).json();
+const save = storeJson;
+const read = readText;
+const json = readJson;
 const task = ({ id, task, neighbors, target }: Panel) => ({ id, task, neighbors, target });
 const packages = { grouping: "../arms/candidate", focus: "package" };
 
@@ -141,7 +141,7 @@ async function main() {
   if (action === "report") {
     assert(arg);
     assert.deepEqual(
-      (await readdir(join(root, "runs"))).sort(),
+      await readdirDirs(join(root, "runs")),
       enrollment.map(e => e.label),
     );
     for (const c of cases) assert.equal(await digest(join(corpus, c.id + ".png")), c.hash);
@@ -187,7 +187,7 @@ async function main() {
               seed: 1,
               plan_sha256: r.plan,
               input_hash: r.input,
-              status: "ok",
+              status: r.valid ? "ok" : "invalid",
               metrics: { accuracy: r.both },
             }),
           )

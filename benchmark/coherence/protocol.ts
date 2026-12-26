@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { sha, shuffled } from "../cases";
 import { canonical } from "../analysis";
+import { digest, fingerprint } from "../shared";
 import { variants, type Case } from "./types";
 
 export const models = { luna: "gpt-6-luna", sol: "gpt-6.2-sol" } as const;
@@ -28,11 +28,7 @@ const useSkill = `
 Read perfectly-aligned/SKILL.md. For each screenshot run node perfectly-aligned/scripts/measure.cjs ID.png --mode groups --out out/ID with the actual ID. Consult the JSON and inspect the annotations. Use other documented features as useful. Keep those PNG and JSON files intact. Use different prefixes for additional measurements.
 `;
 export const brief = (arm: Arm) => common + (arm === "plain" ? "" : useSkill);
-export const digest = async (path: string) => sha(await readFile(path));
-export async function fingerprint(path: string) {
-  const files = ["SKILL.md", "agents/openai.yaml", "scripts/measure.cjs"];
-  return sha((await Promise.all(files.map(name => digest(join(path, "perfectly-aligned", name))))).join("/"));
-}
+export { digest, fingerprint };
 const order: Model[] = ["luna", "sol"];
 export const enrollment = Array.from({ length: 8 }, (_, i) =>
   order.flatMap((_, j) =>

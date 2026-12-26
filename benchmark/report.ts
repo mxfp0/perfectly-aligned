@@ -7,12 +7,13 @@ import { auditBoxes, asCsv, canonical, paired } from "./analysis";
 import { grade, readAnswers, coverage, type Answer } from "./score";
 import { gradeDistances } from "./distances";
 import { effort, model, prompt, schedule } from "./protocol";
+import { isPngWithSize, readdirDirs, readJson, readText, skillHashes } from "./shared";
 import { suites, type Suite } from "./suites";
 
 const [root, output = "dist/results", corpora = "dist"] = process.argv.slice(2);
 if (!root) throw Error("Usage: bun benchmark/report.ts STUDY [OUTPUT [CORPORA]]");
-const read = (path: string) => readFile(path, "utf8");
-const json = (...parts: string[]) => Bun.file(join(...parts)).json();
+const read = readText;
+const json = readJson;
 const save = (name: string, data: unknown) =>
   Bun.write(join(output, name), typeof data === "string" ? data : JSON.stringify(data, null, 2) + "\n");
 const counter = (arr: boolean[]) => arr.filter(Boolean).length;
@@ -37,22 +38,13 @@ type Result = {
 };
 type Report = { regions: Box[]; boxes?: Box[]; labelGaps?: unknown; width: number; height: number };
 
-async function fingerprint(dir: string) {
-  const names = ["SKILL.md", "agents/openai.yaml", "scripts/measure.cjs"];
-  const hashes = await Promise.all(
-    names.map(async name => sha(await readFile(join(dir, "perfectly-aligned", name)))),
-  );
-  return { artifact: sha(hashes.join("/")), script: hashes[2] };
-}
-
 async function verifyMeasurement(packet: string, independent: string, c: Case) {
   const prefix = join(packet, "out", c.id);
   const report: Report = await json(prefix + ".json");
   const image = await readFile(prefix + ".png");
   const expected: Report = await json(independent, c.id + ".json");
   assert.deepEqual([report.width, report.height], [c.width, c.height]);
-  assert(image.length > 24 && image.subarray(0, 8).toString("hex") === "89504e470d0a1a0a");
-  assert.deepEqual([image.readUInt32BE(16), image.readUInt32BE(20)], [c.width, c.height]);
+  assert(isPngWithSize(image, c.width, c.height));
   assert.deepEqual(report.regions, expected.regions);
   assert.deepEqual(report.boxes, expected.boxes);
   assert.deepEqual(report.labelGaps, expected.labelGaps);
@@ -93,9 +85,9 @@ for (const suite of Object.keys(suites) as Suite[]) {
   assert.equal(plan.protocol.vision, prompt(true, dense));
   assert.equal(plan.protocol.model, model);
   assert.equal(plan.protocol.effort, effort);
-  const versions = new Map<string, Awaited<ReturnType<typeof fingerprint>>>();
+  const versions = new Map<string, Awaited<ReturnType<typeof skillHashes>>>();
   for (const arm of ["v0", ...(!layered ? ["v1"] : []), "v2", "v3", "v4"])
-    versions.set(arm, await fingerprint(join(dir, "arms", arm)));
+    versions.set(arm, await skillHashes(join(dir, "arms", arm)));
   if (extension)
     assert.deepEqual(extension, {
       originalHash: planHash,
@@ -250,7 +242,7 @@ for (const suite of Object.keys(suites) as Suite[]) {
       }
     }
   }
-  assert.deepEqual((await readdir(join(dir, "runs"))).filter(k => !k.startsWith(".")).sort(), runs.sort());
+  assert.deepEqual(await readdirDirs(join(dir, "runs")), runs.sort());
   await save(suite + "-observations.jsonl", observations.join("\n") + "\n");
   if (additional.length) await save(suite + "-extension.jsonl", additional.join("\n") + "\n");
   for (const split of ["dev", "holdout"]) {

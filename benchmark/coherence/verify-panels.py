@@ -71,6 +71,26 @@ def replay(cli, image, report, saved, dest):
     return "unmatched"
 
 
+def judge_panel(answers, case):
+    found = [a for a in answers if isinstance(a, dict) and a.get("id") == case["id"]] if isinstance(answers, list) else []
+    answer = found[0] if len(found) == 1 else {}
+    owner_val = answer.get("owner")
+    cue_val = answer.get("cue")
+    action = answer.get("action")
+    evidence = answer.get("evidence")
+    valid = (
+        type(owner_val) in (int, float)
+        and owner_val in (1, 2)
+        and type(cue_val) is bool
+        and action in ("keep", "strengthen")
+        and isinstance(evidence, str)
+        and bool(evidence.strip())
+    )
+    owner = bool(valid and owner_val == case["owner"] + 1)
+    cue = bool(valid and cue_val == (case["family"] in ("report", "calendar")))
+    return valid, owner, cue, owner and cue
+
+
 def audit(root, reviews, output):
     cases = {item["id"]: item for item in read(root / "corpus" / "manifest.json")["cases"]}
     with reviews.open(newline="") as file:
@@ -87,12 +107,13 @@ def audit(root, reviews, output):
             case = cases[ident]
             image = root / "corpus" / (ident + ".png")
             assert hashlib.sha256(image.read_bytes()).hexdigest() == case["hash"]
-            answers = [a for a in read(run / "answers.json") if a["id"] == ident]
-            assert len(answers) == 1
-            answer = answers[0]
-            owner = answer["owner"] == case["owner"] + 1
-            cue = answer["cue"] == (case["family"] in ("report", "calendar"))
-            assert record["both"] == str(owner and cue).lower()
+            try:
+                raw_answers = read(run / "answers.json")
+            except (FileNotFoundError, json.JSONDecodeError):
+                raw_answers = None
+            valid, owner, cue, both = judge_panel(raw_answers, case)
+            assert record["valid"] == str(valid).lower()
+            assert record["both"] == str(both).lower()
             assert record["correctOwner"] == str(owner).lower()
             assert record["correctCue"] == str(cue).lower()
             saved = run / "out" / ident

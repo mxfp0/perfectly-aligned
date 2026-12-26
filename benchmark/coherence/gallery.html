@@ -397,12 +397,15 @@
         $("#reading").textContent = cues[c.variant];
         panel.replaceChildren();
         const boxes = pair.flatMap(q => q.bounds);
-        const left = Math.max(0, Math.floor(Math.min(...boxes.map(b => b.left))) - 28);
+        const spanLeft = Math.max(0, Math.floor(Math.min(...boxes.map(b => b.left))) - 28);
         const pad = c.axis === "x" ? 12 : 22;
         const top = Math.max(0, Math.floor(Math.min(...boxes.map(b => b.top))) - pad);
         const right = Math.min(1000, Math.ceil(Math.max(...boxes.map(b => b.right))) + 28);
         const bottom = Math.min(720, Math.ceil(Math.max(...boxes.map(b => b.bottom))) + pad);
-        const width = c.axis === "y" ? Math.min(482, right - left) : right - left;
+        const rawWidth = right - spanLeft;
+        const width = c.axis === "y" ? Math.min(482, rawWidth) : rawWidth;
+        const left =
+          width < rawWidth ? Math.max(0, Math.min(1000 - width, Math.floor((spanLeft + right - width) / 2))) : spanLeft;
         for (const item of pair) {
           const f = $("template").content.firstElementChild.cloneNode(true);
           f.querySelector("h2").textContent = labels[item.variant];

@@ -1,7 +1,7 @@
 import { resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Page } from "playwright-core";
-import type { PeerGroup, Scenario } from "./types.ts";
+import type { PeerGroup, Scenario } from "./types";
 import { captureTime, responseFor, timestamp } from "./search/fixture";
 
 const origin = "https://atlas-search.test";

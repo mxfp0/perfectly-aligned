@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { grade, type PageScore } from "./score";
+import { bootstrapInterval } from "../shared";
 import type { FieldCase, Fix } from "./types";
 
 export function scoreChecks(page: FieldCase, checks: Omit<Fix, "label">[]) {
@@ -63,12 +64,7 @@ export function compare(before: Result[], after: Result[]) {
   assert.equal(lookup.size, 0);
   assert(counts.every(n => n === 3));
   const pp = (100 * (gains - losses)) / after.length;
-  if (new Set(net).size === 1) return { gains, losses, net, pp, interval: null };
-  let sums = [0];
-  for (const _ of net) sums = sums.flatMap(sum => net.map(d => sum + d));
-  sums.sort((a, b) => a - b);
-  const percentile = (p: number) => (100 * sums[Math.ceil(sums.length * p) - 1]!) / after.length;
-  return { gains, losses, net, pp, interval: [percentile(0.025), percentile(0.975)] };
+  return { gains, losses, net, pp, interval: bootstrapInterval(net, after.length) };
 }
 export function passed(a: ReturnType<typeof summarize>, b: ReturnType<typeof summarize>) {
   return b.exact > a.exact && b.correct > a.correct && b.cleanFalseAlarms <= a.cleanFalseAlarms;

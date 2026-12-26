@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
 import { sha } from "../cases";
+import { storeJson } from "../shared";
 import { digest, json, read, views } from "./core";
 import { brief, fingerprint, issue, lockedPlan, plan } from "./protocol";
 import { grade } from "./grade";
@@ -15,8 +16,7 @@ const usage =
 assert(base && (action === "init" || action === "prepare" || action === "collect"), usage);
 const root = resolve(base);
 const planPath = join(root, "plan.json");
-const save = (path: string, value: unknown) =>
-  writeFile(path, JSON.stringify(value, null, 2) + "\n", { flag: "wx" });
+const save = storeJson;
 if (action === "init") {
   assert(args.length === 0 || (args.length === 2 && args[0] === "--model"), usage);
   const config = await plan(root, args[1]);

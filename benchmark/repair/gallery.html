@@ -344,7 +344,7 @@
         };
         return b;
       }
-      $("heading").textContent = model + " on eight working layouts";
+      $("heading").textContent = model + " on " + tasks.length + " working layouts";
       $("legend").textContent =
         "Exact on all three widths, in order from left to right · " + arms.map(k => names[k]).join(" / ");
       for (const t of tasks) {
@@ -356,7 +356,11 @@
         }
       }
       arms.forEach((k, i) =>
-        makeButton("setups", k, names[k] + " · " + tasks.filter(t => t.answers[i].exact).length + "/8", () => {
+        makeButton(
+          "setups",
+          k,
+          names[k] + " · " + tasks.filter(t => t.answers[i].exact).length + "/" + tasks.length,
+          () => {
           method = i;
           layer = "final";
         }),
@@ -368,7 +372,9 @@
       function describe(a) {
         if (!a.valid) return a.reason;
         if (a.exact)
-          return a.clean ? "All 11 CSS values were left alone." : "Every rendered pixel matches the reference.";
+          return a.clean
+            ? "All " + Object.keys(task.initial).length + " CSS values were left alone."
+            : "Every rendered pixel matches the reference.";
         if (!a.frames.some(f => f.pixels)) return "The pixels match, but the original CSS was changed.";
         if (a.wrong.length > 2) return a.wrong.length + " CSS values differ from the reference.";
         return a.wrong
@@ -412,7 +418,7 @@
         }
         $("clean").textContent = $("props").children.length
           ? ""
-          : "All 11 properties were already correct and stayed unchanged.";
+          : "All " + Object.keys(task.initial).length + " properties were already correct and stayed unchanged.";
         $("pixels").replaceChildren();
         for (const [j, f] of (a.frames || []).entries()) {
           const row = add($("pixels"), "tr", "");

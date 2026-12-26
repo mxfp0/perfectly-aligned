@@ -7,8 +7,14 @@ export async function localPage(page: Page, directory: string, route: string) {
   const domain = "https://local.invalid";
   await page.route("**/*", async request => {
     const url = new URL(request.request().url());
+    let pathname: string;
+    try {
+      pathname = decodeURIComponent(url.pathname);
+    } catch {
+      return request.abort();
+    }
     // The static build's srcset uses a CDN transform. Serve the original local artwork offline.
-    const local = decodeURIComponent(url.pathname).replace(/^\/cdn-cgi\/image\/[^/]+\//, "/");
+    const local = pathname.replace(/^\/cdn-cgi\/image\/[^/]+\//, "/");
     const path = resolve(base, "." + local + (local.endsWith("/") ? "index.html" : ""));
     if (url.origin !== domain || !path.startsWith(base + sep) || !(await Bun.file(path).exists()))
       return request.abort();

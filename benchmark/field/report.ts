@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { canonical, asCsv } from "../analysis";
 import { sha } from "../cases";
+import { readdirDirs, readText } from "../shared";
 import {
   arms,
   assisted,
@@ -25,7 +26,7 @@ if (!base || !out || !["dev", "candidate", "final", "restored"].includes(stage))
   throw Error("bun benchmark/field/report.ts BASE OUT [dev|candidate|final|restored]");
 const dir = resolve(base),
   dest = resolve(out);
-const read = (path: string) => readFile(path, "utf8");
+const read = readText;
 const json = async (path: string) => JSON.parse(await read(path));
 const rowsOf = (v: unknown) => (Array.isArray(v) ? (v as Answer[]) : []);
 const manifest = await read(join(dir, "corpus", "manifest.json"));
@@ -130,7 +131,7 @@ for (const [agent, model] of Object.entries(models)) {
           assert(ids.some(id => name === id + ".png" || name === id + ".json"));
           assert.equal(await digest(join(run, "out", name)), value);
         }
-        const complete = !artifact || Object.keys(item.outputs).length === 6;
+        const complete = !artifact || Object.keys(item.outputs).length === ids.length * 2;
         assert.equal(item.complete, complete);
         completion.push({
           model,
@@ -265,7 +266,7 @@ for (const [agent, model] of Object.entries(models)) {
     if (obs.length) output[agent + "-" + suffix + ".jsonl"] = obs.map(r => JSON.stringify(r)).join("\n") + "\n";
   }
 }
-if (final || restored) assert.deepEqual(new Set(await readdir(join(dir, "runs"))), seen);
+if (final || restored) assert.deepEqual(new Set(await readdirDirs(join(dir, "runs"))), seen);
 const summary = {
   stage,
   candidate,

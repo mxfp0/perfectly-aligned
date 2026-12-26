@@ -11,11 +11,16 @@ export function gradeDistances(c: Case, answers: unknown[]) {
   const expected = distances(c);
   const answer = answers.find(a => typeof a === "object" && a !== null && "id" in a && a.id === c.id);
   const px = answer && typeof answer === "object" && "px" in answer ? answer.px : null;
-  const valid = Array.isArray(px) && px.every(n => Number.isSafeInteger(n) && n >= 0);
+  const wellFormed = Array.isArray(px) && px.every(n => Number.isSafeInteger(n) && n >= 0);
+  const validShape =
+    wellFormed && (decision === "abstain" ? px.length === 0 : decision === "invalid" || px.length === expected.length);
   const matched =
-    decision !== "invalid" && valid && expected.length === px.length && expected.every((d, i) => d === px[i]);
+    decision !== "invalid" &&
+    decision !== "abstain" &&
+    validShape &&
+    expected.every((d, i) => d === px[i]);
   let result: string = decision;
-  if (!valid) result = "invalid";
+  if (!validShape) result = "invalid";
   else if (decision === "exact" && !matched) result = "wrong gaps";
   return { decision, expected, matched, result };
 }

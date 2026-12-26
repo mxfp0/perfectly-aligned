@@ -646,7 +646,7 @@
         const view = p.view
           .replace(/^(django-|calendar-|Search (administration|catalog) )/, "")
           .replaceAll("-", " ");
-        return sources[p.app] + " / " + view[0].toUpperCase() + view.slice(1) + " (" + p.scale + "×)";
+        return (sources[p.app] ?? p.app) + " / " + view[0].toUpperCase() + view.slice(1) + " (" + p.scale + "×)";
       }
       function add(parent, tag, text = "", className = "") {
         const el = document.createElement(tag);
@@ -691,7 +691,16 @@
           b.replaceChildren();
           b.setAttribute(
             "aria-label",
-            labels[type] + ", " + r.exact + " of 36 exact pages, " + r.correct + " of 45 exact fixes",
+            labels[type] +
+              ", " +
+              r.exact +
+              " of " +
+              r.pages +
+              " exact pages, " +
+              r.correct +
+              " of " +
+              r.targets +
+              " exact fixes",
           );
           add(b, "strong", labels[type]);
           for (const [a, n] of [
@@ -929,14 +938,15 @@
         if (!fixes.length) add(proposals, "p", r.valid ? "No changes proposed." : r.error);
         if (arm === "v5") {
           const checks = group("Automatic checks");
-          for (const c of p.checks)
+          const listChecks = p.checks || [];
+          for (const c of listChecks)
             item(
               checks,
               `${c.edge} edge · ${c.kind}`,
               `${c.current} px to ${c.typical} px · ${c.support} peers`,
               c,
             );
-          if (!p.checks.length) add(checks, "p", "No outlier flagged.");
+          if (!listChecks.length) add(checks, "p", "No outlier flagged.");
         }
         if (r.valid) {
           const evidence = group("Agent observations");

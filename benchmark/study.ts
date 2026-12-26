@@ -6,6 +6,7 @@ import { sha, type Case } from "./cases";
 import { model, effort, prompt, schedule } from "./protocol";
 import { grade, readAnswers } from "./score";
 import { gradeDistances } from "./distances";
+import { fingerprint, isPngWithSize, readText, SKILL_NAME, storeJson } from "./shared";
 
 const [op, root, phase = "", arm = "", packet = "1", corpus = "dist/benchmark"] = process.argv.slice(2);
 if (!root)
@@ -14,7 +15,7 @@ if (!root)
   );
 const source = resolve(corpus);
 const lab = resolve(root);
-const read = (path: string) => readFile(path, "utf8");
+const read = readText;
 const bytes = await read(join(source, "manifest.json"));
 const { cases, suite }: { cases: Case[]; suite?: string } = JSON.parse(bytes);
 const layered = suite === "S3";
@@ -23,8 +24,7 @@ const scheduleByPhase = schedule(cases, dense);
 const rubric =
   (await read(join(import.meta.dir, "score.ts"))) +
   (dense ? await read(join(import.meta.dir, "distances.ts")) : "");
-const store = (file: string, obj: unknown) =>
-  writeFile(file, JSON.stringify(obj, null, 2) + "\n", { flag: "wx" });
+const store = storeJson;
 const plan = {
   baseline: layered ? "v3" : "v0",
   candidates: layered ? ["v0", "v2", "v4", "vision"] : ["v1", "v2", "vision"],
@@ -67,16 +67,19 @@ if (op === "init") {
   await store(planFile, plan);
   await copyFile(join(source, "manifest.json"), join(lab, "manifest.json"));
   for (const file of [
+    "analysis",
     "cases",
     "generate",
     "scenes",
     "score",
+    "shared",
     "study",
     "protocol",
     "dense",
     "distances",
     "measure",
     "layered",
+    "report",
     "suites",
     "controls",
   ])
@@ -99,14 +102,8 @@ const key = `${phase}-${arm}-${packet}`,
 const control = arm === "vision";
 const brief = prompt(control, dense);
 const cue = tasks.map(({ id, intent }) => ({ id, file: id + ".png", intent }));
-const skill = "perfectly-aligned";
+const skill = SKILL_NAME;
 const archive = join(lab, "arms", arm);
-async function fingerprint(path: string) {
-  const files = ["SKILL.md", "agents/openai.yaml", "scripts/measure.cjs"];
-  return sha(
-    (await Promise.all(files.map(async file => sha(await readFile(join(path, skill, file)))))).join("/"),
-  );
-}
 const artifact = control ? null : await fingerprint(archive);
 const originalHash = sha(await read(planFile));
 let planHash = originalHash;
@@ -171,9 +168,17 @@ if (op === "prepare") {
     let measured = false;
     if (!control) {
       const report = join(path, "out", c.id);
-      if ((await Bun.file(report + ".json").exists()) && (await Bun.file(report + ".png").exists())) {
-        const { height, width } = JSON.parse(await read(report + ".json"));
-        measured = height === c.height && width === c.width;
+      try {
+        if ((await Bun.file(report + ".json").exists()) && (await Bun.file(report + ".png").exists())) {
+          const parsed = JSON.parse(await read(report + ".json"));
+          const pngBytes = await readFile(report + ".png");
+          measured =
+            parsed?.height === c.height &&
+            parsed?.width === c.width &&
+            isPngWithSize(pngBytes, c.width, c.height);
+        }
+      } catch {
+        measured = false;
       }
     }
     const input = sha(

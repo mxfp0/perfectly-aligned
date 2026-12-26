@@ -1,18 +1,19 @@
-import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { digest } from "./protocol";
 import { asCsv } from "../analysis";
+import { readdirDirs, readJson } from "../shared";
 
 const [base, output, subset] = process.argv.slice(2);
 if (!base || !output || (subset && !["pilot", "dev", "holdout", "repeat"].includes(subset)))
   throw Error("bun benchmark/field/audit-artifacts.ts BASE OUTPUT [pilot|dev|holdout|repeat]");
 const dir = resolve(base),
   out = resolve(output);
-const read = async (path: string) => JSON.parse(await readFile(path, "utf8"));
+const read = (path: string) => readJson(path);
 const replay = new Map<string, Record<string, string>>();
 const rows = [];
 await mkdir(out, { recursive: true });
-for (const run of (await readdir(join(dir, "runs"))).sort()) {
+for (const run of await readdirDirs(join(dir, "runs"))) {
   const path = join(dir, "runs", run);
   const request = await read(join(path, "request.json"));
   if (!request.artifact || (subset && request.phase !== subset)) continue;

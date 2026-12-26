@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import type { Page } from "playwright-core";
-import type { PeerGroup, Scenario } from "./types.ts";
+import type { PeerGroup, Scenario } from "./types";
 
 const packages = new URL("../../dist/field-calendar/node_modules/", import.meta.url);
 const bundle = fileURLToPath(new URL("fullcalendar/index.global.min.js", packages));

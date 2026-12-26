@@ -38,9 +38,10 @@ for (const split of splits) {
         copyFile(join(dir, source, filename), join(images, id + "-" + name + ".png"));
       await save("corpus/screens", "screen");
       await save("corpus/clean", "clean");
-      await save(join(folder("sol", "v4"), "out"), "guides");
-      const { peerChecks } = await read(folder("sol", "v5"), "out", id + ".json");
-      pages.push({ ...t, checks: peerChecks, reviews });
+      const guidesOut = join(folder("sol", "v4"), "out");
+      if (await Bun.file(join(dir, guidesOut, filename)).exists()) await save(guidesOut, "guides");
+      const v5Report = await read(folder("sol", "v5"), "out", id + ".json").catch(() => null);
+      pages.push({ ...t, checks: Array.isArray(v5Report?.peerChecks) ? v5Report.peerChecks : [], reviews });
     }
   }
 }

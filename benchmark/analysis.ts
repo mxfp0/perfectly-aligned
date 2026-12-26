@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { widthOf, heightOf, type Box } from "../src/geometry";
+import { heightOf, widthOf, type Box } from "../src/geometry";
+import { bootstrapInterval } from "./shared";
 
 export function auditBoxes(expected: Box[], boxes: Box[]) {
   const small = (b: Box) => widthOf(b) >= 12 && widthOf(b) < 40 && heightOf(b) >= 12 && heightOf(b) < 40;
@@ -28,18 +29,13 @@ export function paired(packets: number[][]) {
   assert(packets.every(p => p.length === 8 && p.every(x => x === 1 || x === -1 || x === 0)));
   const net = packets.map(p => p.reduce((a, b) => a + b, 0));
   const values = packets.flat();
-  const result = {
+  return {
     total: values.length,
     gains: values.filter(x => x === 1).length,
     losses: values.filter(x => x === -1).length,
     net,
+    interval: bootstrapInterval(net, values.length),
   };
-  if (new Set(net).size === 1) return { ...result, interval: null };
-  let sums = [0];
-  for (const _ of net) sums = sums.flatMap(sum => net.map(n => sum + n));
-  sums.sort((a, b) => a - b);
-  const percentile = (p: number) => (100 * sums[Math.ceil(p * sums.length) - 1]!) / values.length;
-  return { ...result, interval: [percentile(0.025), percentile(0.975)] };
 }
 
 export function canonical(data: unknown) {
@@ -54,8 +50,12 @@ export function canonical(data: unknown) {
   );
 }
 
-export function asCsv(rows: Record<string, string | number | boolean>[], fields = Object.keys(rows[0]!)) {
-  const escape = (value: unknown) => '"' + String(value).replaceAll('"', '""') + '"';
+export function asCsv(
+  rows: Record<string, string | number | boolean | null | undefined>[],
+  fields = rows[0] ? Object.keys(rows[0]) : [],
+) {
+  const escape = (value: unknown) =>
+    '"' + (value === null || value === undefined ? "" : String(value)).replaceAll('"', '""') + '"';
   return (
     [fields.join(","), ...rows.map(row => fields.map(k => escape(row[k])).join(","))].join("\r\n") + "\r\n"
   );

@@ -65,6 +65,9 @@ test("dense scoring checks every original gap as well as the correction", () => 
     matched: true,
   });
   expect(gradeDistances(scene, [{ ...answer, px: [null] }]).result).toBe("invalid");
+  expect(gradeDistances(scene, [{ ...answer, item: -1, dy: 0, px: [20] }]).result).toBe("invalid");
+  expect(gradeDistances(scene, [{ ...answer, item: -1, dy: 0, px: [] }]).result).toBe("abstain");
+  expect(gradeDistances(scene, [{ ...answer, item: 1, px: [20] }]).result).toBe("invalid");
 });
 
 test("the oracle requires distinct detections and exact geometry after correction", () => {
@@ -76,7 +79,7 @@ test("the oracle requires distinct detections and exact geometry after correctio
   expect(restored({ edge: "top", pitch: true, solution: scene.solution }, targets, [])).toBe(false);
 });
 
-test("paired intervals use whole packets and distinguish ties from precision", () => {
+test("paired intervals use whole packets and distinguish ties from precision", async () => {
   const packet = (value: number) => Array(8).fill(value);
   expect(paired([packet(0)])).toMatchObject({ gains: 0, losses: 0, interval: null });
   expect(paired([packet(1), packet(-1), packet(0)])).toEqual({
@@ -88,6 +91,8 @@ test("paired intervals use whole packets and distinguish ties from precision", (
   });
   expect(() => paired([[1, 0]])).toThrow();
   expect(() => paired([packet(2)])).toThrow();
+  const { bootstrapInterval } = await import("../benchmark/shared");
+  expect(() => bootstrapInterval([1, 2, 3, 4, 5, 6, 7], 56)).toThrow(/1 to 6 blocks/);
 });
 
 test("secondary box audit distinguishes near matches, missed controls and clutter", () => {
@@ -98,4 +103,6 @@ test("secondary box audit distinguishes near matches, missed controls and clutte
   expect(canonical({ z: 1, b: [{ c: 2, a: 3 }] })).toBe('{"b":[{"a":3,"c":2}],"z":1}');
   expect(asCsv([{ note: '"4", 5\n6' }])).toBe('note\r\n"""4"", 5\n6"\r\n');
   expect(asCsv([], ["id", "result"])).toBe("id,result\r\n");
+  expect(asCsv([])).toBe("\r\n");
+  expect(asCsv([{ a: null, b: undefined, c: 1 }])).toBe('a,b,c\r\n"","","1"\r\n');
 });

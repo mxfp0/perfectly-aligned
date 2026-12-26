@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdir, readdir } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
 import { sha } from "../cases";
 import { asCsv, canonical } from "../analysis";
+import { readdirDirs } from "../shared";
 import { grade } from "./grade";
 import { allViews, compare, digest, json, read } from "./core";
 import { brief, issue, lockedPlan } from "./protocol";
@@ -105,7 +106,7 @@ try {
 } finally {
   await browser.close();
 }
-assert.deepEqual((await readdir(join(root, "runs"))).filter(k => !k.startsWith(".")).sort(), keys.sort());
+assert.deepEqual(await readdirDirs(join(root, "runs")), keys.sort());
 await Bun.write(join(output, "observations.jsonl"), observations.join("\n") + "\n");
 await Bun.write(join(output, "repairs.csv"), asCsv(rows));
 const summary = [];

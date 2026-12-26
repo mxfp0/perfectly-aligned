@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { copyFile, cp, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { copyFile, cp, mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { canonical } from "../analysis";
 import { sha } from "../cases";
+import { readText, storeJson } from "../shared";
 import { brief, digest, enrollment, fingerprint, locked, packet, study, tasks } from "./protocol";
 import { score } from "./score";
 
@@ -13,8 +14,7 @@ assert(
   "bun benchmark/coherence/study.ts init|prepare|collect STUDY [LABEL] [FEEDBACK]",
 );
 const root = resolve(base);
-const save = (path: string, data: unknown) =>
-  writeFile(path, JSON.stringify(data, null, 2) + "\n", { flag: "wx" });
+const save = storeJson;
 if (action === "init") {
   const { plans } = await study(root);
   for (const name of ["runs", "locks"]) await mkdir(join(root, name));
@@ -39,7 +39,7 @@ const request = {
   plan: sha(canonical(plan)),
   inputs: items.map(item => ({ id: item.id, hash: item.hash })),
 };
-const read = (path: string) => readFile(path, "utf8");
+const read = readText;
 
 async function check(dir: string) {
   assert.equal(await read(join(dir, "REVIEW.md")), brief(arm));

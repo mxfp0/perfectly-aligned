@@ -34,8 +34,8 @@ function isFix(value: unknown, { width, height }: FieldCase): value is Fix {
     typeof y === "number" &&
     y >= 0 &&
     y < height &&
-    Number.isInteger(dx) &&
-    Number.isInteger(dy) &&
+    Number.isSafeInteger(dx) &&
+    Number.isSafeInteger(dy) &&
     (dx === 0) !== (dy === 0) &&
     hasText(label)
   );

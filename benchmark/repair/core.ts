@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { type Browser } from "playwright-core";
 import { PNG } from "pngjs";
 import { sha } from "../cases";
+import { digest, readJson, readText } from "../shared";
 import { type Lengths } from "./pages";
 
 type View = { name: string; width: number; height: number; scale: number };
@@ -13,9 +14,9 @@ const renderer: {
 } = require("./render.cjs");
 export const { render, views } = renderer;
 export const allViews = [...views, { name: "medium", width: 824, height: 824, scale: 1 }];
-export const read = (file: string) => readFile(file, "utf8");
-export const digest = async (file: string) => sha(await readFile(file));
-export const json = (...parts: string[]) => Bun.file(join(...parts)).json();
+export const read = readText;
+export { digest };
+export const json = readJson;
 export const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 export function values(css: string, names: string[]): Lengths {

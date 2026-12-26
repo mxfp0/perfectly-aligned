@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { sha } from "../cases";
 import { canonical } from "../analysis";
+import { readdirDirs, readText, storeJson } from "../shared";
 import {
   arms,
   assisted,
@@ -26,9 +27,8 @@ if (!base || (agent !== "sol" && agent !== "luna"))
     "bun benchmark/field/study.ts init|extend|prepare|collect BASE sol|luna [PHASE ARM BATCH SESSION]",
   );
 const dir = resolve(base);
-const read = (path: string) => readFile(path, "utf8");
-const store = (path: string, value: unknown) =>
-  writeFile(path, JSON.stringify(value, null, 2) + "\n", { flag: "wx" });
+const read = readText;
+const store = storeJson;
 const manifest = await read(join(dir, "corpus", "manifest.json"));
 const cases: FieldCase[] = JSON.parse(manifest);
 const slots = packets(cases);
@@ -60,9 +60,12 @@ const extensionFile = join(dir, agent + "-candidate-plan.json");
 if (action === "init") {
   for (const name of ["runs", "locks", "results", "history"]) await mkdir(join(dir, name), { recursive: true });
   await store(planFile, plan);
-  await cp(import.meta.dir, join(dir, "history", "field"), { recursive: true });
-  for (const name of ["analysis", "cases", "protocol"])
-    await copyFile(join(import.meta.dir, "..", name + ".ts"), join(dir, "history", name + ".ts"));
+  const historyField = join(dir, "history", "field");
+  if (!(await Bun.file(join(historyField, "protocol.ts")).exists())) {
+    await cp(import.meta.dir, historyField, { recursive: true });
+    for (const name of ["analysis", "cases", "protocol", "shared"])
+      await copyFile(join(import.meta.dir, "..", name + ".ts"), join(dir, "history", name + ".ts"));
+  }
   console.log("Locked", sha(canonical(plan)));
   process.exit();
 }
@@ -87,7 +90,7 @@ if (action === "extend" || arm === "v5") {
   planHash = sha(canonical(candidate));
   if (action === "extend") {
     assert(
-      !(await readdir(join(dir, "runs"))).some(n => /-(holdout|repeat)-/.test(n)),
+      !(await readdirDirs(join(dir, "runs"))).some(n => /-(holdout|repeat)-/.test(n)),
       "Holdout already exposed",
     );
     for (const model of Object.keys(models))

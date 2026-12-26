@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
-import { sha, shuffled } from "../cases";
+import { shuffled } from "../cases";
 import { model, effort } from "../protocol";
+import { digest, fingerprint } from "../shared";
 import type { FieldCase } from "./types";
 
 export const arms = ["vision", "plain", "v4", "focus"] as const;
@@ -74,11 +73,7 @@ export function packets(cases: FieldCase[]) {
 }
 
 export type Phase = keyof ReturnType<typeof packets>;
-export const digest = async (path: string) => sha(await readFile(path));
-export async function fingerprint(path: string) {
-  const files = ["SKILL.md", "agents/openai.yaml", "scripts/measure.cjs"];
-  return sha((await Promise.all(files.map(f => digest(join(path, "perfectly-aligned", f))))).join("/"));
-}
+export { digest, fingerprint };
 export const models = { sol: model, luna: "gpt-6-luna" } as const;
 export const config = {
   effort,

@@ -2,6 +2,7 @@ import type { Browser } from "playwright-core";
 import { join } from "node:path";
 import { type Lengths, stylesheet } from "./pages";
 import { allViews, compare, digest, equal, json, read, render, values, views } from "./core";
+import { isPngWithSize } from "../shared";
 import assert from "node:assert/strict";
 import { readdir } from "node:fs/promises";
 
@@ -19,7 +20,10 @@ export function edits(initial: Lengths, target: Lengths, actual: Lengths) {
 }
 
 async function overlays(dir: string) {
-  const files = await readdir(dir, { recursive: true });
+  const files = await readdir(dir, { recursive: true }).catch((err: NodeJS.ErrnoException) => {
+    if (err.code === "ENOENT") return [] as string[];
+    throw err;
+  });
   const reports = [];
   for (const file of files.filter(f => f.endsWith(".json"))) {
     const report = await json(dir, file).catch(() => null);
@@ -30,13 +34,7 @@ async function overlays(dir: string) {
         .arrayBuffer()
         .catch(() => new ArrayBuffer(0)),
     );
-    if (
-      bytes.length > 24 &&
-      bytes.readUInt32BE(0) === 0x89504e47 &&
-      bytes.readUInt32BE(16) === report.width &&
-      bytes.readUInt32BE(20) === report.height
-    )
-      reports.push(file);
+    if (isPngWithSize(bytes, report.width, report.height)) reports.push(file);
   }
   return reports.sort();
 }

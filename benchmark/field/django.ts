@@ -1,8 +1,10 @@
+import { resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Page } from "playwright-core";
-import type { Scenario } from "./types.ts";
+import type { Scenario } from "./types";
 
 const assets = new URL("../../dist/field-django/", import.meta.url);
+const assetsDir = resolve(fileURLToPath(assets));
 const fixtureOrigin = "https://django-fixture.invalid";
 
 function render(name: string, url: string, colorScheme: "light" | "dark" = "light") {
@@ -22,7 +24,12 @@ function render(name: string, url: string, colorScheme: "light" | "dark" = "ligh
       } else if (request.pathname === "/admin/jsi18n/") {
         await route.fulfill({ path: fileURLToPath(new URL("jsi18n.js", assets)) });
       } else if (request.pathname.startsWith("/static/")) {
-        await route.fulfill({ path: fileURLToPath(new URL(request.pathname.slice(1), assets)) });
+        const target = resolve(assetsDir, "." + request.pathname);
+        if (!target.startsWith(assetsDir + sep) || !(await Bun.file(target).exists())) {
+          await route.abort();
+        } else {
+          await route.fulfill({ path: target });
+        }
       } else {
         await route.abort();
       }

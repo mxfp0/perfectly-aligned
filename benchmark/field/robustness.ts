@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdir, readdir, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { asCsv } from "../analysis";
+import { readdirDirs } from "../shared";
 import { fullBox } from "./analysis";
 import { grade } from "./score";
 import type { FieldCase } from "./types";
@@ -13,7 +14,7 @@ const cases: FieldCase[] = await file("corpus", "manifest.json").json();
 const original = new Map(cases.map(c => [c.id, c]));
 // Repeat the score under exactly one alternative at a time.
 const rows = [];
-for (const key of (await readdir(join(dir, "runs"))).sort()) {
+for (const key of await readdirDirs(join(dir, "runs"))) {
   const run = (name: string) => file("runs", key, name);
   const { phase, ids, model, arm } = await run("request.json").json();
   if (phase !== "dev" && phase !== "holdout") continue;

@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { asCsv, canonical } from "../analysis";
 import { sha } from "../cases";
+import { readdirDirs, readJson } from "../shared";
 import { arms, digest, enrollment, inputHash, locked, models, packet, type Model } from "./protocol";
 import { score } from "./score";
 import { variants } from "./types";
@@ -11,9 +12,9 @@ const [base, output] = process.argv.slice(2);
 assert(base && output, "bun benchmark/coherence/report.ts STUDY NEW_OUTPUT");
 const root = resolve(base);
 const { cases, plans } = await locked(root);
-const json = (...parts: string[]) => Bun.file(join(...parts)).json();
+const json = readJson;
 assert.deepEqual(
-  (await readdir(join(root, "runs"))).sort(),
+  await readdirDirs(join(root, "runs")),
   enrollment.map(e => e.label),
 );
 for (const c of cases) assert.equal(await digest(join(root, "corpus", c.id + ".png")), c.hash);
@@ -68,7 +69,7 @@ for (const model of Object.keys(models) as Model[]) {
     seed: 1,
     plan_sha256: r.plan,
     input_hash: r.input,
-    status: "ok",
+    status: r.chose ? "ok" : "invalid",
     metrics: { accuracy: r.accurate },
   }));
   await save(model + ".jsonl", observations.map(r => JSON.stringify(r)).join("\n") + "\n");
