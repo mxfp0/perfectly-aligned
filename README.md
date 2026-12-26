@@ -1,4 +1,9 @@
-<h1 id="perfectly-aligned"><img src="assets/github-preview.png" alt="Perfectly Aligned"></h1>
+<h1 id="perfectly-aligned">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/github-preview-dark.png">
+    <img src="assets/github-preview.png" alt="Perfectly Aligned">
+  </picture>
+</h1>
 
 An agent skill for checking spacing, alignment, and grouping from a single PNG.
 
