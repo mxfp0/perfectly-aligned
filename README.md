@@ -1,18 +1,12 @@
 # Perfectly Aligned
 
-Give your coding agent a ruler for screenshots. With just a PNG, it can
-trace a drifting list back to one gap or show why the faster result got
-the shorter bar.
+Give your coding agent a ruler for screenshots. Check spacing, alignment, and grouping from a PNG.
+
+![The Zero Hops article with snapped guides. The header rule and button start at x = 307, while the W in the headline starts at x = 310.](example/zero-hops.alignment.png)
+
+The W starts **3 px** to the right of the button. [Should the headline move?](#when-should-the-agent-leave-a-difference-alone)
 
 [Install](#install) · [Download the offline demo](https://github.com/mxfp0/perfectly-aligned/releases/latest/download/perfectly-aligned-starter.zip) · [More examples](#more-examples) · [Try it on a PNG](#try-it-on-a-png) · [Measurement guide](docs/measurements.md)
-
-![Three Zero Hops recipe buttons. Their top edges start at 770, 820 and 831 image pixels before the fix and all at 816 afterwards.](example/recipes-comparison.png)
-
-At 960 CSS pixels wide, each [Zero Hops recipe card](https://zerohops.ai/recipes/)
-sized its rows independently. Sharing rows brought the difference between
-button tops from **30.5 CSS pixels to zero**. The descriptions still wrap and
-the first card keeps its extra link. See the cards [before](example/recipes-before.png)
-and [after](example/recipes-after.png).
 
 ## Install
 
@@ -71,9 +65,21 @@ The Zero Hops screenshots come from a site review. The other examples are
 controlled layouts. [Try all 10 cases offline](https://github.com/mxfp0/perfectly-aligned/releases/latest/download/perfectly-aligned-starter.zip)
 or expand the steps below each measurement and run them from the repository root.
 
-**Check the geometry** · [Bar lengths](#the-faster-result-had-the-shorter-bar) · [Row drift](#one-gap-moved-three-cards) · [Status dots](#the-dot-that-almost-lined-up) · [Card padding](#the-button-that-hugged-the-bottom)
+**Check the geometry** · [Card buttons](#three-cards-one-row-of-buttons) · [Bar lengths](#the-faster-result-had-the-shorter-bar) · [Row drift](#one-gap-moved-three-cards) · [Status dots](#the-dot-that-almost-lined-up) · [Card padding](#the-button-that-hugged-the-bottom)
 
 **Check what belongs together** · [Tab counts](#which-tab-has-12-requests) · [Chart labels](#which-part-of-the-chart-does-this-label-describe) · [Form fields](#which-field-owns-the-email-label) · [Mobile menu](#two-recipes-links-competing-for-attention) · [Optical alignment](#when-should-the-agent-leave-a-difference-alone)
+
+### Three cards, one row of buttons
+
+At 960 CSS pixels wide, each [Zero Hops recipe card](https://zerohops.ai/recipes/)
+sized its rows independently. Sharing rows brought the difference between
+button tops from **30.5 CSS pixels to zero**. The descriptions still wrap and
+the first card keeps its extra link.
+
+![Three Zero Hops recipe buttons. Their top edges start at 770, 820 and 831 image pixels before the fix and all at 816 afterwards.](example/recipes-comparison.png)
+
+See the cards [before](example/recipes-before.png) and [after](example/recipes-after.png)
+or [measure the buttons yourself](#try-it-on-a-png).
 
 ### The faster result had the shorter bar
 
@@ -267,12 +273,11 @@ keeps the active menu in focus. Neither link needs to move.
 
 ### When should the agent leave a difference alone?
 
-In [this article screenshot](example/zero-hops.png), the header rule and button
-start at x = 307. The headline's first visible pixel is at x = 310.
-The 3 px offset could come from the shape of the W. Check the text box before
-moving the heading.
-
-![A snapped vertical guide at x = 307 leaves the headline’s visible ink 3 pixels to its right.](example/zero-hops.alignment.png)
+In the [original screenshot](example/zero-hops.png), the header rule and button
+start at x = 307. The [annotated view](example/zero-hops.alignment.png)
+shows the first visible pixel of the W at x = 310. If the heading’s text
+box already starts at x = 307, leave it there. The 3 px gap may come from
+the shape of the W.
 
 <details>
 <summary>Snap to a shared edge</summary>
