@@ -1,12 +1,8 @@
-# Perfectly Aligned
+<h1 id="perfectly-aligned"><img src="assets/github-preview.png" alt="Perfectly Aligned"></h1>
 
-Give your coding agent a ruler for screenshots. Check spacing, alignment, and grouping from a PNG.
+An agent skill for checking spacing, alignment, and grouping from a single PNG.
 
-![The Zero Hops article with snapped guides. The header rule and button start at x = 307, while the W in the headline starts at x = 310.](example/zero-hops.alignment.png)
-
-The W starts **3 px** to the right of the button. [Should the headline move?](#when-should-the-agent-leave-a-difference-alone)
-
-[Install](#install) · [Download the offline demo](https://github.com/mxfp0/perfectly-aligned/releases/latest/download/perfectly-aligned-starter.zip) · [More examples](#more-examples) · [Try it on a PNG](#try-it-on-a-png) · [Measurement guide](docs/measurements.md)
+[Install](#install) · [10 examples](#more-examples) · [Download demo](https://github.com/mxfp0/perfectly-aligned/releases/latest/download/perfectly-aligned-starter.zip) · [Try it on a PNG](#try-it-on-a-png) · [Measurement guide](docs/measurements.md)
 
 ## Install
 
@@ -273,11 +269,12 @@ keeps the active menu in focus. Neither link needs to move.
 
 ### When should the agent leave a difference alone?
 
-In the [original screenshot](example/zero-hops.png), the header rule and button
-start at x = 307. The [annotated view](example/zero-hops.alignment.png)
-shows the first visible pixel of the W at x = 310. If the heading’s text
-box already starts at x = 307, leave it there. The 3 px gap may come from
-the shape of the W.
+In this [Zero Hops screenshot](example/zero-hops.png), the header rule and
+button start at x = 307. The first visible pixel of the W sits **3 px**
+farther right. If the heading’s text box already starts at x = 307, leave
+it there. The gap may come from the shape of the W.
+
+![The Zero Hops article with snapped guides. The header rule and button start at x = 307, while the W in the headline starts at x = 310.](example/zero-hops.alignment.png)
 
 <details>
 <summary>Snap to a shared edge</summary>
