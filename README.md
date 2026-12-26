@@ -6,14 +6,18 @@ An agent skill for checking spacing, alignment, and grouping from a single PNG.
 
 ## Install
 
-With Node.js 20 or later, run the [installer](https://github.com/vercel-labs/skills)
-for your agent from any directory. Start a new session and try the prompt below it.
+Choose your agent. The [installer](https://github.com/vercel-labs/skills)
+requires Node.js 22.20+ and installs the skill for all projects.
+The ZIP works with Node.js 20+.
 
-**Codex**
+<details>
+<summary><strong>Codex</strong></summary>
 
 ```sh
 npx skills add mxfp0/perfectly-aligned -g -a codex
 ```
+
+Start a new Codex session, attach a PNG, and try this prompt.
 
 ```text
 $perfectly-aligned Review the attached screenshot. Which labels or
@@ -21,11 +25,16 @@ buttons could someone associate with the wrong item? Measure those
 gaps and explain what you would change or keep.
 ```
 
-**Claude Code**
+</details>
+
+<details>
+<summary><strong>Claude Code</strong></summary>
 
 ```sh
 npx skills add mxfp0/perfectly-aligned -g -a claude-code
 ```
+
+Start Claude Code in your project and point it to the page you want to check.
 
 ```text
 /perfectly-aligned Check the cards on this page. Fix any drifting
@@ -33,8 +42,48 @@ rows in the shared CSS. Preserve intentional differences and show
 me the before and after measurements on desktop and phone.
 ```
 
+</details>
+
 <details>
-<summary>Manual install or ZIP</summary>
+<summary><strong>Oh My Pi (omp)</strong></summary>
+
+Use the `universal` target. Oh My Pi reads skills from the
+[shared skills directory](https://omp.sh/docs/skills) at `~/.agents/skills/`.
+
+```sh
+npx skills add mxfp0/perfectly-aligned -g -a universal
+```
+
+Start `omp` in your project. Replace `form.png` with the path to your screenshot.
+
+```text
+/skill:perfectly-aligned Review form.png. Can you tell which field
+each error message belongs to? Measure the gaps and flag any
+message that looks closer to the wrong field.
+```
+
+</details>
+
+<details>
+<summary><strong>OpenCode</strong></summary>
+
+```sh
+npx skills add mxfp0/perfectly-aligned -g -a opencode
+```
+
+Start a new session and attach desktop and phone screenshots. Type
+`@perfectly-aligned` to [select the skill](https://opencode.ai/docs/skills/#loading).
+
+```text
+@perfectly-aligned Compare the desktop and phone screenshots.
+Which labels look disconnected from their controls when the layout
+wraps? Measure the gaps and suggest the smallest fix.
+```
+
+</details>
+
+<details>
+<summary><strong>Manual install or ZIP</strong></summary>
 
 Extract the [skill ZIP](https://github.com/mxfp0/perfectly-aligned/releases/latest/download/perfectly-aligned.zip)
 into your agent's skills directory, or copy the whole
@@ -43,9 +92,11 @@ and `scripts/measure.cjs` together under `perfectly-aligned/`.
 
 - [Codex](https://learn.chatgpt.com/docs/build-skills) uses `~/.agents/skills/` for all projects or `.agents/skills/` in one project.
 - [Claude Code](https://code.claude.com/docs/en/skills) uses `~/.claude/skills/` for all projects or `.claude/skills/` in one project.
+- [Oh My Pi](https://omp.sh/docs/skills) uses `~/.omp/agent/skills/` for all projects or `.omp/skills/` in one project.
+- [OpenCode](https://opencode.ai/docs/skills/) uses `~/.config/opencode/skills/` for all projects or `.opencode/skills/` in one project.
 
-These commands install and verify the skill for Codex on macOS or Linux.
-Run them from the repository root.
+Codex, Oh My Pi, and OpenCode share `~/.agents/skills/`. To install there
+on macOS or Linux, run these commands from the repository root.
 
 ```sh
 mkdir -p ~/.agents/skills
