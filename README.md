@@ -5,15 +5,17 @@
   </picture>
 </h1>
 
-An agent skill for checking spacing, alignment, and grouping from a single PNG.
+Coding agents eyeball screenshots and guess pixel offsets. Perfectly Aligned measures exact edges, gaps, nested box insets, and visual groups from any PNG, and outputs JSON plus an offline HTML inspector. It runs locally with Node.js 20+ and no dependencies.
 
-[Install](#install) · [10 examples](#more-examples) · [Download demo](https://github.com/mxfp0/perfectly-aligned/releases/latest/download/perfectly-aligned-starter.zip) · [Try it on a PNG](#try-it-on-a-png) · [Measurement guide](docs/measurements.md)
+[Install](#install) · [Examples](#examples) · [Try it locally](#try-it-locally) · [Measurement guide](docs/measurements.md)
+
+![Three Zero Hops recipe buttons. Their top edges start at 770, 820 and 831 image pixels before the fix and all at 816 afterwards.](example/recipes-comparison.png)
+
+At 960 CSS pixels wide, each [Zero Hops recipe card](https://zerohops.ai/recipes/) sized its rows independently, leaving the buttons 61 image pixels (30.5 CSS px) apart. Sharing rows brought `comparison.delta.top` to `0` while keeping the wrapped descriptions and extra link on the first card ([before](example/recipes-before.png) · [after](example/recipes-after.png) · [reproduce](#try-it-locally)).
 
 ## Install
 
-Choose your agent. The [installer](https://github.com/vercel-labs/skills)
-requires Node.js 22.20+ and installs the skill for all projects.
-The ZIP works with Node.js 20+.
+Choose your agent. The [installer](https://github.com/vercel-labs/skills) requires Node.js 22.20+ and installs the skill globally. Manual install from this repository works with Node.js 20+.
 
 <details>
 <summary><strong>Codex</strong></summary>
@@ -22,7 +24,7 @@ The ZIP works with Node.js 20+.
 npx skills add mxfp0/perfectly-aligned -g -a codex
 ```
 
-Start a new Codex session, attach a PNG, and try this prompt.
+Start a new Codex session, attach a PNG, and try this prompt:
 
 ```text
 $perfectly-aligned Review the attached screenshot. Which labels or
@@ -39,7 +41,7 @@ gaps and explain what you would change or keep.
 npx skills add mxfp0/perfectly-aligned -g -a claude-code
 ```
 
-Start Claude Code in your project and point it to the page you want to check.
+Start Claude Code in your project and point it to the page you want to check:
 
 ```text
 /perfectly-aligned Check the cards on this page. Fix any drifting
@@ -52,14 +54,13 @@ me the before and after measurements on desktop and phone.
 <details>
 <summary><strong>Oh My Pi (omp)</strong></summary>
 
-Use the `universal` target. Oh My Pi reads skills from the
-[shared skills directory](https://omp.sh/docs/skills) at `~/.agents/skills/`.
+Use the `universal` target. Oh My Pi reads skills from `~/.agents/skills/` ([docs](https://omp.sh/docs/skills)).
 
 ```sh
 npx skills add mxfp0/perfectly-aligned -g -a universal
 ```
 
-Start `omp` in your project. Replace `form.png` with the path to your screenshot.
+Start `omp` in your project and replace `form.png` with your screenshot path:
 
 ```text
 /skill:perfectly-aligned Review form.png. Can you tell which field
@@ -76,8 +77,7 @@ message that looks closer to the wrong field.
 npx skills add mxfp0/perfectly-aligned -g -a opencode
 ```
 
-Start a new session and attach desktop and phone screenshots. Type
-`@perfectly-aligned` to [select the skill](https://opencode.ai/docs/skills/#loading).
+Start a new session, attach desktop and phone screenshots, and type `@perfectly-aligned` ([docs](https://opencode.ai/docs/skills/#loading)):
 
 ```text
 @perfectly-aligned Compare the desktop and phone screenshots.
@@ -88,20 +88,16 @@ wraps? Measure the gaps and suggest the smallest fix.
 </details>
 
 <details>
-<summary><strong>Manual install or ZIP</strong></summary>
+<summary><strong>Manual install from source</strong></summary>
 
-Extract the [skill ZIP](https://github.com/mxfp0/perfectly-aligned/releases/latest/download/perfectly-aligned.zip)
-into your agent's skills directory, or copy the whole
-[perfectly-aligned](skills/perfectly-aligned) folder there. Keep `SKILL.md`
-and `scripts/measure.cjs` together under `perfectly-aligned/`.
+Clone this repository and copy [skills/perfectly-aligned](skills/perfectly-aligned) into your agent's skills directory. Keep `SKILL.md` and `scripts/measure.cjs` together under `perfectly-aligned/`. You can inspect the TypeScript source in [src/](src) and verify that `scripts/measure.cjs` matches it with `bun run build:skill --check`.
 
-- [Codex](https://learn.chatgpt.com/docs/build-skills) uses `~/.agents/skills/` for all projects or `.agents/skills/` in one project.
-- [Claude Code](https://code.claude.com/docs/en/skills) uses `~/.claude/skills/` for all projects or `.claude/skills/` in one project.
-- [Oh My Pi](https://omp.sh/docs/skills) uses `~/.omp/agent/skills/` for all projects or `.omp/skills/` in one project.
-- [OpenCode](https://opencode.ai/docs/skills/) uses `~/.config/opencode/skills/` for all projects or `.opencode/skills/` in one project.
+- [Codex](https://learn.chatgpt.com/docs/build-skills): `~/.agents/skills/` (global) or `.agents/skills/` (project)
+- [Claude Code](https://code.claude.com/docs/en/skills): `~/.claude/skills/` (global) or `.claude/skills/` (project)
+- [Oh My Pi](https://omp.sh/docs/skills): `~/.omp/agent/skills/` (global) or `.omp/skills/` (project)
+- [OpenCode](https://opencode.ai/docs/skills/): `~/.config/opencode/skills/` (global) or `.opencode/skills/` (project)
 
-Codex, Oh My Pi, and OpenCode share `~/.agents/skills/`. To install there
-on macOS or Linux, run these commands from the repository root.
+Codex, Oh My Pi, and OpenCode share `~/.agents/skills/`. From the repository root on macOS or Linux:
 
 ```sh
 mkdir -p ~/.agents/skills
@@ -111,34 +107,13 @@ node ~/.agents/skills/perfectly-aligned/scripts/measure.cjs --help
 
 </details>
 
-## More examples
+## Examples
 
-The Zero Hops screenshots come from a site review. The other examples are
-controlled layouts. [Try all 10 cases offline](https://github.com/mxfp0/perfectly-aligned/releases/latest/download/perfectly-aligned-starter.zip)
-or expand the steps below each measurement and run them from the repository root.
-
-**Check the geometry** · [Card buttons](#three-cards-one-row-of-buttons) · [Bar lengths](#the-faster-result-had-the-shorter-bar) · [Row drift](#one-gap-moved-three-cards) · [Status dots](#the-dot-that-almost-lined-up) · [Card padding](#the-button-that-hugged-the-bottom)
-
-**Check what belongs together** · [Tab counts](#which-tab-has-12-requests) · [Chart labels](#which-part-of-the-chart-does-this-label-describe) · [Form fields](#which-field-owns-the-email-label) · [Mobile menu](#two-recipes-links-competing-for-attention) · [Optical alignment](#when-should-the-agent-leave-a-difference-alone)
-
-### Three cards, one row of buttons
-
-At 960 CSS pixels wide, each [Zero Hops recipe card](https://zerohops.ai/recipes/)
-sized its rows independently. Sharing rows brought the difference between
-button tops from **30.5 CSS pixels to zero**. The descriptions still wrap and
-the first card keeps its extra link.
-
-![Three Zero Hops recipe buttons. Their top edges start at 770, 820 and 831 image pixels before the fix and all at 816 afterwards.](example/recipes-comparison.png)
-
-See the cards [before](example/recipes-before.png) and [after](example/recipes-after.png)
-or [measure the buttons yourself](#try-it-on-a-png).
+The Zero Hops captures come from a real site review; the other cases are controlled layouts. Every measurement below can be reproduced from the repository root.
 
 ### The faster result had the shorter bar
 
-On the [Zero Hops speed chart](https://zerohops.ai/blog/muse-glimmer-rtx-5090/),
-**320.49 tokens per second looked slower than 314.15**. Extra padding left the
-first bar less room to grow. Giving both tracks the same width restored the
-correct ranking without changing the data.
+On the [Zero Hops speed chart](https://zerohops.ai/blog/muse-glimmer-rtx-5090/), 320.49 tokens/s looked slower than 314.15 because extra padding gave the first bar a narrower track (232 vs 242 image pixels). Matching both tracks restored the ranking without touching the data.
 
 <picture>
   <source media="(max-width: 680px)" srcset="example/gallery/speed-phone.png">
@@ -148,104 +123,20 @@ correct ranking without changing the data.
 <details>
 <summary>Measure both tracks</summary>
 
-In the [original](example/speed-before.png) and [corrected](example/speed-after.png)
-phone captures, look at the **Code** row. The comparison above stacks its
-two bars so they share a starting edge.
+In the [original](example/speed-before.png) and [corrected](example/speed-after.png) phone captures, look at the Code row:
 
 ```sh
 node skills/perfectly-aligned/scripts/measure.cjs example/speed-before.png --mode boxes --html
 node skills/perfectly-aligned/scripts/measure.cjs example/speed-after.png --mode boxes --html
 ```
 
-Subtract `left` from `right` for boxes `B3` and `B4`. The tracks measure
-**232 and 242 image pixels** before, **242 and 242** after. To check the
-colored fills, drag across each one in the inspector with snapping off.
-
-</details>
-
-### One gap moved three cards
-
-The first card matches the reference. The next three drift down by **6, 12
-and 18 CSS pixels**. Each gap adds 6 px. Changing the stack gap from 24 to
-18 px fixes all three cards at once.
-
-<picture>
-  <source media="(max-width: 680px)" srcset="example/gallery/dispatch-phone.png">
-  <img src="example/gallery/dispatch.png" alt="The four cards start 0, 6, 12 and 18 CSS pixels below their reference positions.">
-</picture>
-
-<details>
-<summary>Trace the drift from the first card to the last</summary>
-
-Compare the [starting layout](example/dispatch-before.png) with the
-[reference](example/dispatch-after.png) at the same scale.
-
-```sh
-node skills/perfectly-aligned/scripts/measure.cjs example/dispatch-before.png --mode boxes --pair B1,B10
-node skills/perfectly-aligned/scripts/measure.cjs example/dispatch-after.png --mode boxes --pair B1,B10
-```
-
-`comparison.delta.top` measures **698 vs 662 image pixels**. Divide the
-36 px difference by the 2× capture scale, then by three gaps. The third
-card is 1 CSS pixel taller than the others in **both** captures, so leave
-its height alone.
-
-</details>
-
-### The dot that almost lined up
-
-The avatars are staggered. Compare the bottom of each dot with the bottom
-of its own avatar. The middle dot ends **5 px below** that line. The other
-four end **2 px above** it. Move just the middle dot up 7 px.
-
-<picture>
-  <source media="(max-width: 680px)" srcset="example/gallery/presence-phone.png">
-  <img src="example/gallery/presence.png" alt="Each dashed line marks one avatar’s bottom edge. Only A’s dot moves, from 5 px below that line to 2 px above it.">
-</picture>
-
-<details>
-<summary>Compare each dot with its own avatar</summary>
-
-Read `comparison.delta.bottom` in the [original](benchmark/examples/7afb1591.png)
-and [corrected capture](example/presence-after.png). The second report also
-gives all four insets because the dot now fits inside the avatar’s bounding box.
-
-```sh
-node skills/perfectly-aligned/scripts/measure.cjs benchmark/examples/7afb1591.png --mode boxes --pair B2,B8
-node skills/perfectly-aligned/scripts/measure.cjs example/presence-after.png --mode boxes --pair B2,B7
-```
-
-</details>
-
-### The button that hugged the bottom
-
-The **View files** button sits **5 px** above the bottom of the Sydney card
-and **16 px** above the bottom of Lisbon’s. Moving Sydney’s button up 11 px
-restores the same inset on both cards.
-
-<picture>
-  <source media="(max-width: 680px)" srcset="example/gallery/insets-phone.png">
-  <img src="example/gallery/insets.png" alt="Sydney’s button moves up 11 px to match the 16 px bottom inset in Lisbon.">
-</picture>
-
-<details>
-<summary>Measure padding inside a card</summary>
-
-Pair the Sydney card with its button and read `comparison.insets.bottom`.
-The button ID changes between the [original](example/insets-before.png)
-and the [corrected layout](example/insets-after.png).
-
-```sh
-node skills/perfectly-aligned/scripts/measure.cjs example/insets-before.png --mode boxes --pair B2,B7
-node skills/perfectly-aligned/scripts/measure.cjs example/insets-after.png --mode boxes --pair B2,B6
-```
+Subtract `left` from `right` for `B3` and `B4`: 232 and 242 image pixels before, 242 and 242 after. Drag across each colored fill in the inspector with snapping off to verify the fills.
 
 </details>
 
 ### Which tab has 12 requests?
 
-**12 requests** sits closer to **Checked out**, but it counts items in
-**Hold queue**. A shared background makes that clear without moving a single label.
+"12 requests" sits 38 image pixels from "Checked out" and 51 from "Hold queue", even though it counts items in Hold queue. A shared background fixes the reading without moving any label.
 
 <picture>
   <source media="(max-width: 680px)" srcset="example/gallery/library-phone.png">
@@ -253,82 +144,27 @@ node skills/perfectly-aligned/scripts/measure.cjs example/insets-after.png --mod
 </picture>
 
 <details>
-<summary>Test what proximity alone would suggest</summary>
+<summary>Test proximity vs grouping</summary>
 
 ```sh
 node skills/perfectly-aligned/scripts/measure.cjs example/library-before.png \
   --focus 45,395,675,490 --mode groups --group 2,3
 ```
 
-The count is **38 image pixels** from the text on its left and **51** from
-the text on its right. The nearer tab is the wrong one. In the second
-capture, focus inside the green area to measure its two labels separately.
+The nearer tab is the wrong owner (38 px vs 51 px). Focus inside the green region in the second capture to measure its two labels separately:
 
 ```sh
 node skills/perfectly-aligned/scripts/measure.cjs example/library-after.png \
   --focus 265,411,646,477 --mode groups --group 1,2
 ```
 
-The inside gap in `groups[0].inside[0].px` is still 51. Compare the [original](example/library-before.png)
-with the [grouped version](example/library-after.png) or read the [grouping study](benchmark/coherence/RESULTS.md).
+`groups[0].inside[0].px` stays 51. Compare the [original](example/library-before.png) and [grouped](example/library-after.png) captures, or read the [grouping study](benchmark/coherence/RESULTS.md).
 
 </details>
 
-### Which part of the chart does this label describe?
+### Knowing when to leave a difference alone
 
-At 360 CSS pixels wide, **Tail kept** [sat under the striped section](example/snapcompact-before.png)
-marked for removal in the [Snapcompact walkthrough](https://zerohops.ai/blog/omp-snapcompact/).
-[Connecting each label to its segment](example/snapcompact-after.png) preserved
-the 30% / 50% / 20% split.
-
-<picture>
-  <source media="(max-width: 680px)" srcset="example/gallery/snapcompact-phone.png">
-  <img src="example/gallery/snapcompact.png" alt="At first, Tail kept appears under the cut range. Markers now connect each label to its part of the bar.">
-</picture>
-
-### Which field owns the email label?
-
-In this [contact form](test/fixtures/contact.png), the label was **7 px** below
-the phone input and **29 px** above its own input. The [corrected form](test/fixtures/contact-fixed.png)
-keeps a smaller gap within each pair.
-
-<picture>
-  <source media="(max-width: 680px)" srcset="example/gallery/contact-phone.png">
-  <img src="example/gallery/contact.png" alt="The email label moves from 7 px below the phone input and 29 px above its own field to 27 px below and 13 px above.">
-</picture>
-
-<details>
-<summary>Measure the gaps on both sides of the label</summary>
-
-```sh
-node skills/perfectly-aligned/scripts/measure.cjs test/fixtures/contact.png \
-  --mode groups --group 6,7 --html
-node skills/perfectly-aligned/scripts/measure.cjs test/fixtures/contact-fixed.png \
-  --mode groups --group 6,7 --html
-```
-
-Regions 6 and 7 are the email label and its input. Compare the inside and
-outside gaps in `groupContext`.
-
-</details>
-
-### Two Recipes links competing for attention
-
-On a small phone, the bright **Browse recipes** button [peeked out](example/menu-before.png)
-from behind the open [Zero Hops](https://zerohops.ai/) menu. [Dimming the page](example/menu-after.png)
-keeps the active menu in focus. Neither link needs to move.
-
-<picture>
-  <source media="(max-width: 680px)" srcset="example/gallery/menu-phone.png">
-  <img src="example/gallery/menu.png" alt="Before, a bright Browse recipes button peeks out below the open menu. After, the menu stays bright and the button is dimmed.">
-</picture>
-
-### When should the agent leave a difference alone?
-
-In this [Zero Hops screenshot](example/zero-hops.png), the header rule and
-button start at x = 307. The first visible pixel of the W sits **3 px**
-farther right. If the heading’s text box already starts at x = 307, leave
-it there. The gap may come from the shape of the W.
+In this [Zero Hops article](example/zero-hops.png), the header rule and button start at `x = 307`, while the first visible pixel of the W sits 3 px right at `x = 310`. If the heading box already starts at `x = 307`, leave it there; the 3 px gap comes from the shape of the W.
 
 ![The Zero Hops article with snapped guides. The header rule and button start at x = 307, while the W in the headline starts at x = 310.](example/zero-hops.alignment.png)
 
@@ -340,43 +176,124 @@ node skills/perfectly-aligned/scripts/measure.cjs example/zero-hops.png \
   --mode guides --snap 310,206 --html
 ```
 
-The guide snaps to x = 307 and keeps the original +3 px offset in the report.
+The guide snaps to `x = 307` and keeps the original `+3` px offset in the report.
 
 </details>
 
-## Try it on a PNG
+<details>
+<summary><strong>6 more examples</strong> (row drift, status dots, card padding, chart labels, form fields, mobile menu)</summary>
 
-Unzip the [starter kit](https://github.com/mxfp0/perfectly-aligned/releases/latest/download/perfectly-aligned-starter.zip)
-and open `index.html`. Choose a case to inspect its measurements or compare
-the phone and desktop layouts. All 10 examples work offline without an
-agent or Node.js.
+#### One gap moved three cards
 
-To reproduce the measurements yourself, run this from the extracted folder
-or repository root. The script writes an annotated PNG, a JSON report and,
-with `--html`, an offline inspector.
+The first card matches the reference, while the next three drift down by 6, 12, and 18 CSS pixels. Changing the stack gap from 24 to 18 px fixes all three at once.
+
+<picture>
+  <source media="(max-width: 680px)" srcset="example/gallery/dispatch-phone.png">
+  <img src="example/gallery/dispatch.png" alt="The four cards start 0, 6, 12 and 18 CSS pixels below their reference positions.">
+</picture>
+
+Compare the [starting layout](example/dispatch-before.png) with the [reference](example/dispatch-after.png):
 
 ```sh
+node skills/perfectly-aligned/scripts/measure.cjs example/dispatch-before.png --mode boxes --pair B1,B10
+node skills/perfectly-aligned/scripts/measure.cjs example/dispatch-after.png --mode boxes --pair B1,B10
+```
+
+`comparison.delta.top` is 698 vs 662 image pixels. Divide the 36 px difference by the 2× scale, then by three gaps. The third card is 1 CSS px taller in both captures, so leave its height alone.
+
+#### The dot that almost lined up
+
+The avatars are staggered, so each dot has to be checked against its own avatar. The middle dot ends 5 px below its avatar's bottom edge; the other four end 2 px above theirs. Move only the middle dot up 7 px.
+
+<picture>
+  <source media="(max-width: 680px)" srcset="example/gallery/presence-phone.png">
+  <img src="example/gallery/presence.png" alt="Each dashed line marks one avatar's bottom edge. Only A's dot moves, from 5 px below that line to 2 px above it.">
+</picture>
+
+Read `comparison.delta.bottom` in the [original](benchmark/examples/7afb1591.png) and [corrected](example/presence-after.png) captures:
+
+```sh
+node skills/perfectly-aligned/scripts/measure.cjs benchmark/examples/7afb1591.png --mode boxes --pair B2,B8
+node skills/perfectly-aligned/scripts/measure.cjs example/presence-after.png --mode boxes --pair B2,B7
+```
+
+#### The button that hugged the bottom
+
+The View files button sits 5 px above the bottom of the Sydney card and 16 px above the bottom of Lisbon's. Moving Sydney's button up 11 px matches both insets.
+
+<picture>
+  <source media="(max-width: 680px)" srcset="example/gallery/insets-phone.png">
+  <img src="example/gallery/insets.png" alt="Sydney's button moves up 11 px to match the 16 px bottom inset in Lisbon.">
+</picture>
+
+Pair the Sydney card with its button and read `comparison.insets.bottom` in the [original](example/insets-before.png) and [corrected](example/insets-after.png) captures:
+
+```sh
+node skills/perfectly-aligned/scripts/measure.cjs example/insets-before.png --mode boxes --pair B2,B7
+node skills/perfectly-aligned/scripts/measure.cjs example/insets-after.png --mode boxes --pair B2,B6
+```
+
+#### Which part of the chart does this label describe?
+
+At 360 CSS pixels wide, Tail kept [sat under the striped cut range](example/snapcompact-before.png) in the [Snapcompact walkthrough](https://zerohops.ai/blog/omp-snapcompact/). [Connecting each label to its segment](example/snapcompact-after.png) kept the 30% / 50% / 20% split readable.
+
+<picture>
+  <source media="(max-width: 680px)" srcset="example/gallery/snapcompact-phone.png">
+  <img src="example/gallery/snapcompact.png" alt="At first, Tail kept appears under the cut range. Markers now connect each label to its part of the bar.">
+</picture>
+
+#### Which field owns the email label?
+
+In this [contact form](test/fixtures/contact.png), the email label sat 7 px below the phone input and 29 px above its own input. The [corrected form](test/fixtures/contact-fixed.png) puts a smaller gap inside each pair (27 px below, 13 px above).
+
+<picture>
+  <source media="(max-width: 680px)" srcset="example/gallery/contact-phone.png">
+  <img src="example/gallery/contact.png" alt="The email label moves from 7 px below the phone input and 29 px above its own field to 27 px below and 13 px above.">
+</picture>
+
+```sh
+node skills/perfectly-aligned/scripts/measure.cjs test/fixtures/contact.png \
+  --mode groups --group 6,7 --html
+node skills/perfectly-aligned/scripts/measure.cjs test/fixtures/contact-fixed.png \
+  --mode groups --group 6,7 --html
+```
+
+Compare the inside and outside gaps for regions 6 and 7 in `groupContext`.
+
+#### Two Recipes links competing for attention
+
+On a small phone, the bright Browse recipes button [peeked out](example/menu-before.png) behind the open [Zero Hops](https://zerohops.ai/) menu. [Dimming the page](example/menu-after.png) keeps focus on the open menu without moving either link.
+
+<picture>
+  <source media="(max-width: 680px)" srcset="example/gallery/menu-phone.png">
+  <img src="example/gallery/menu.png" alt="Before, a bright Browse recipes button peeks out below the open menu. After, the menu stays bright and the button is dimmed.">
+</picture>
+
+</details>
+
+## Try it locally
+
+Clone the repository and run the script with Node.js 20+ (no package install needed). It writes an annotated PNG, a JSON report, and an offline HTML inspector when `--html` is set.
+
+```sh
+git clone https://github.com/mxfp0/perfectly-aligned.git
+cd perfectly-aligned
 node skills/perfectly-aligned/scripts/measure.cjs example/recipes-before.png \
   --mode boxes --pair B1,B3 --html --out example/recipes.guides
 ```
 
-Open `example/recipes.guides.html`. In **Boxes**, the first and third buttons
-are selected. The inspector shows **Top +61 px**. The screenshot was captured
-at 2×, so the last button starts 30.5 CSS pixels lower.
-
-Run the same check on the corrected layout.
+Open `example/recipes.guides.html`. In Boxes mode, the first and third buttons are selected and report `Top +61 px` (30.5 CSS px at 2× capture scale). Run the same check on the fixed layout:
 
 ```sh
 node skills/perfectly-aligned/scripts/measure.cjs example/recipes-after.png \
   --mode boxes --pair B1,B3
 ```
 
-Look for `comparison.delta.top` in the output. It should be **0**.
-When trying your own PNG, run `--mode boxes` first. IDs can change between captures.
+`comparison.delta.top` is now `0`. On your own PNGs, run `--mode boxes` first because IDs can change between captures.
 
 ## Go deeper
 
 - [How the skill decides what to measure](skills/perfectly-aligned/SKILL.md)
-- [Inspector controls, CLI options and JSON fields](docs/measurements.md)
+- [Inspector controls, CLI options, and JSON fields](docs/measurements.md)
 - [Grouping tests](benchmark/coherence/RESULTS.md) and [Sol 6.2 and Luna results on real applications](benchmark/field/RESULTS.md)
-- [Build the skill and ZIP](docs/measurements.md#development) or [run the benchmarks](benchmark/README.md)
+- [Build from source](docs/measurements.md#development) or [run the benchmarks](benchmark/README.md)

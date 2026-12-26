@@ -11,8 +11,7 @@
     "benchmark:report": "bun benchmark/report.ts",
     "check": "tsc --noEmit",
     "test": "bun test",
-    "build:skill": "bun src/build-skill.ts",
-    "package:skill": "bun run build:skill && mkdir -p dist && cd skills && zip -Xq - perfectly-aligned/SKILL.md perfectly-aligned/agents/openai.yaml perfectly-aligned/scripts/measure.cjs > ../dist/perfectly-aligned.zip"
+    "build:skill": "bun src/build-skill.ts"
   },
   "dependencies": {
     "sharp": "^0.35.6"

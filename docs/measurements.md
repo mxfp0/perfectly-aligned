@@ -20,8 +20,9 @@ screenshot to inspect it offline.
 ## Commands and output
 
 The command prints compact JSON with paths to the annotated PNG and full
-report. By default these go into a new temporary directory. Reusing an
-explicit output prefix replaces its generated files.
+report (including a `truncated` object when any list in the summary was sliced
+and all non-zero `guides[].offsets`). By default these go into a new temporary
+directory. Reusing an explicit output prefix replaces its generated files.
 
 | Option | What it measures |
 | --- | --- |
@@ -34,10 +35,11 @@ explicit output prefix replaces its generated files.
 | `--mode boxes` | Flat fills and borders, including nested controls and handles on tracks |
 | `--pair B3,B5` | The four insets for a nested pair, or gaps and offsets for peers |
 | `--pair 7,9` or `--pair G2,11` | Gaps and signed differences between any two regions or groups |
-| `--snap 310,206` | Nearest supported guide on each axis within 8 px |
+| `--snap 310,206` | Nearest supported guide on each axis within 8 px (in `guides` or `boxes` mode) |
 | `--mode grid --grid 32` | A regular 32 px grid. Use `--grid 0` to hide the grid in Spacing |
 | `--full` | Complete geometry on stdout, including individual text lines |
 | `--html` | An offline inspector with the screenshot embedded |
+| `--version` | Print the tool version |
 
 ## Check grouping before changing spacing
 
@@ -153,15 +155,14 @@ blinded trials and regression checks.
 
 ```sh
 bun install --frozen-lockfile
+bunx playwright-core install chromium
 bun run check
 bun run build:skill
 bun test
 bun run demo
-bun run package:skill
 ```
 
 Edit the TypeScript in `src/`. Commit the rebuilt `scripts/measure.cjs` with
 source changes so the skill works on its own. `bun run build:skill --check`
-checks that the bundle is current. Packaging uses `zip` and writes
-`dist/perfectly-aligned.zip`. For JPEG or WebP inputs, use the inspector or
+checks that the bundle is current. For JPEG or WebP inputs, use the inspector or
 the optional Sharp-based development CLI, `bun run measure screenshot.webp`.
