@@ -17,7 +17,13 @@ async function install() {
       cwd: dir,
       env: { ...process.env, TMPDIR: dir, TMP: dir, TEMP: dir, NODE_PATH: "", NODE_OPTIONS: "" },
     });
-  return { dir, input, run, remove: () => rm(dir, { recursive: true, force: true }) };
+  const measureExample = async (file: string, ...args: string[]) => {
+    await copyFile(file, input);
+    const result = run(...args);
+    expect(result.exitCode, file).toBe(0);
+    return JSON.parse(result.stdout.toString());
+  };
+  return { dir, input, run, measureExample, remove: () => rm(dir, { recursive: true, force: true }) };
 }
 
 test("copying the skill alone gives an agent a labeled PNG, measured gaps, offsets and an offline inspector", async () => {
@@ -58,19 +64,59 @@ test("copying the skill alone gives an agent a labeled PNG, measured gaps, offse
 });
 
 test("the README recipe examples reproduce the measured button positions before and after the fix", async () => {
-  const { input, run, remove } = await install();
+  const { measureExample, remove } = await install();
   try {
     for (const { stage, tops, delta } of [
       { stage: "before", tops: [770, 820, 831], delta: 61 },
       { stage: "after", tops: [816, 816, 816], delta: 0 },
     ]) {
-      await copyFile(`example/recipes-${stage}.png`, input);
-      const result = run("--mode", "boxes", "--pair", "B1,B3");
-      expect(result.exitCode).toBe(0);
-      const { files, comparison } = JSON.parse(result.stdout.toString());
+      const { files, comparison } = await measureExample(`example/recipes-${stage}.png`, "--mode", "boxes", "--pair", "B1,B3");
       const layout: Layout = await Bun.file(files.json).json();
       expect(layout.boxes.map(box => box.top)).toEqual(tops);
       expect(comparison.delta.top).toBe(delta);
+    }
+  } finally {
+    await remove();
+  }
+});
+
+test("the README examples reproduce track widths, row drift and local offsets", async () => {
+  const { measureExample, remove } = await install();
+  try {
+    for (const [file, pair, expected] of [
+      ["example/dispatch-before.png", "B1,B10", { delta: { top: 698 } }],
+      ["example/dispatch-after.png", "B1,B10", { delta: { top: 662 } }],
+      ["benchmark/examples/7afb1591.png", "B2,B8", { delta: { bottom: 5 } }],
+      ["example/presence-after.png", "B2,B7", { delta: { bottom: -2 } }],
+      ["example/insets-before.png", "B2,B7", { insets: { bottom: 5 } }],
+      ["example/insets-after.png", "B2,B6", { insets: { bottom: 16 } }],
+    ] as const) {
+      const { comparison } = await measureExample(file, "--mode", "boxes", "--pair", pair);
+      expect(comparison).toMatchObject(expected);
+    }
+    for (const stage of ["before", "after"]) {
+      const { files } = await measureExample(`example/speed-${stage}.png`, "--mode", "boxes");
+      const layout: Layout = await Bun.file(files.json).json();
+      const tracks = layout.boxes.filter(box => box.id === "B3" || box.id === "B4");
+      expect(tracks.map(box => box.right - box.left)).toEqual([stage === "before" ? 232 : 242, 242]);
+    }
+  } finally {
+    await remove();
+  }
+});
+
+test("grouping the request count with its tab preserves the README example's inner gap", async () => {
+  const { measureExample, remove } = await install();
+  try {
+    for (const [stage, focus, group] of [
+      ["before", "45,395,675,490", "2,3"],
+      ["after", "265,411,646,477", "1,2"],
+    ] as const) {
+      const { groups, groupContext } = await measureExample(
+        `example/library-${stage}.png`, "--focus", focus, "--mode", "groups", "--group", group,
+      );
+      expect(groups[0].inside[0].px).toBe(51);
+      if (stage === "before") expect(groupContext[0].outside.px).toBe(38);
     }
   } finally {
     await remove();
