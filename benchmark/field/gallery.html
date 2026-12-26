@@ -1,0 +1,957 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Perfectly Aligned | Field test</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        color-scheme: light;
+        --text: #202d43;
+        --muted: #546783;
+        --line: #cfd9e7;
+        --light: #eff4fa;
+        --active: #204dbb;
+        --green: #10715e;
+        --red: #af374a;
+        --pin: #ecab24;
+        --ink: #1657db;
+        --faint: #e4ecfc;
+      }
+      body {
+        margin: 0 auto;
+        max-width: 1640px;
+        color: var(--text);
+        background: white;
+        font:
+          15px/1.44 -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          sans-serif;
+        font-variant-numeric: tabular-nums;
+      }
+      button,
+      select {
+        cursor: pointer;
+        color: inherit;
+        font: inherit;
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        background: white;
+        padding: 6px 11px;
+        min-height: 36px;
+      }
+      button:hover,
+      select:hover {
+        border-color: var(--active);
+        color: var(--active);
+      }
+      button[aria-pressed="true"] {
+        background: var(--active);
+        border-color: var(--active);
+        color: #fff;
+      }
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid #d88f09;
+        outline-offset: 3px;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      header,
+      footer,
+      .row,
+      .modes,
+      .nav,
+      .key {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      header,
+      footer {
+        margin: 0 2.8vw;
+        justify-content: space-between;
+      }
+      header {
+        height: 74px;
+        border-bottom: 1px solid var(--line);
+      }
+      header strong {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 20px;
+        letter-spacing: -0.7px;
+      }
+      header svg {
+        color: var(--active);
+      }
+      header span {
+        font-size: 15px;
+        letter-spacing: 0;
+        font-weight: 450;
+        color: var(--muted);
+      }
+      main {
+        padding: 0 2.8vw 22px;
+      }
+      .row {
+        justify-content: space-between;
+        flex-wrap: wrap;
+      }
+      h1,
+      h2,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: clamp(23px, 2.1vw, 35px);
+        line-height: 1.15;
+        letter-spacing: -0.04em;
+        font-weight: 620;
+      }
+      h2 {
+        font-size: 18px;
+        letter-spacing: -0.02em;
+      }
+      .modes {
+        gap: 4px;
+        flex-wrap: wrap;
+      }
+      .modes button {
+        border: 0;
+        font-size: 14px;
+        font-weight: 550;
+      }
+      .modes button:not([aria-pressed="true"]) {
+        background: var(--light);
+      }
+      .board {
+        display: grid;
+        grid-template-columns: repeat(5, 1fr);
+        margin: 18px 0 8px;
+        gap: 6px;
+      }
+      .board button {
+        display: grid;
+        text-align: left;
+        gap: 5px;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        padding: 12px 14px;
+        min-width: 0;
+      }
+      .board button:hover {
+        border-color: var(--active);
+      }
+      .board button[aria-pressed="true"] {
+        background: var(--faint);
+        border-color: #a9c1ef;
+        color: var(--text);
+      }
+      .board strong {
+        font-size: 15px;
+      }
+      .bar {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        font-size: 13px;
+        font-weight: 550;
+      }
+      .bar i {
+        flex: 1;
+        background: #e6ecf4;
+        height: 7px;
+        border-radius: 2px;
+        overflow: hidden;
+      }
+      .bar i:before {
+        content: "";
+        display: block;
+        width: var(--fill);
+        height: 100%;
+        background: var(--active);
+      }
+      .bar:last-child i:before {
+        background: var(--green);
+      }
+      .bar b {
+        width: 3.3em;
+        text-align: right;
+      }
+      small,
+      footer,
+      summary,
+      .key {
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .key {
+        margin: 0 14px 20px;
+        gap: 18px;
+        flex-wrap: wrap;
+      }
+      .key span:before,
+      .legend:before {
+        display: inline-block;
+        content: "";
+        background: var(--active);
+        height: 9px;
+        width: 9px;
+        margin-right: 6px;
+        border-radius: 2px;
+      }
+      .key span + span:before {
+        background: var(--green);
+      }
+      .key summary {
+        cursor: pointer;
+      }
+      .key details p {
+        max-width: 76ch;
+        padding: 5px 0;
+      }
+      #selects {
+        display: flex;
+        gap: 9px;
+        min-width: 0;
+        flex-wrap: wrap;
+      }
+      #selects select {
+        min-width: 0;
+        max-width: 100%;
+        text-overflow: ellipsis;
+      }
+      #which {
+        width: 390px;
+      }
+      .nav {
+        gap: 6px;
+      }
+      .nav button {
+        font-size: 21px;
+        padding: 0;
+        width: 38px;
+        line-height: 1;
+      }
+      #position {
+        min-width: 70px;
+        text-align: center;
+        font-size: 14px;
+        color: var(--muted);
+      }
+      .controls {
+        padding: 16px 0;
+        border-top: 1px solid var(--line);
+      }
+      .workspace {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) clamp(315px, 26vw, 405px);
+        gap: clamp(20px, 2.4vw, 36px);
+        align-items: start;
+      }
+      .scene {
+        min-width: 0;
+      }
+      .viewport {
+        position: relative;
+        overflow: auto;
+        max-height: 80vh;
+        background: var(--light);
+        border: 1px solid var(--line);
+        border-radius: 7px;
+      }
+      .sheet {
+        position: relative;
+        width: 100%;
+        margin: auto;
+      }
+      .sheet img {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+      .pin,
+      .target {
+        position: absolute;
+        pointer-events: none;
+      }
+      .target {
+        outline: 3px solid var(--pin);
+        box-shadow:
+          0 0 0 5px #1f2c42b0,
+          inset 0 0 0 1px #1f2c42ba;
+        border-radius: 3px;
+      }
+      .pin {
+        --color: var(--ink);
+        display: grid;
+        place-items: center;
+        transform: translate(-50%, calc(-100% - 13px));
+        border-radius: 50%;
+        width: 21px;
+        height: 21px;
+        background: var(--color);
+        color: white;
+        box-shadow:
+          0 0 0 2px white,
+          0 0 0 3px #1f2c42ba;
+        font-size: 12px;
+        font-weight: 700;
+      }
+      .pin::after {
+        content: "";
+        position: absolute;
+        top: 100%;
+        border-top: 13px solid var(--color);
+        border-inline: 5px solid transparent;
+        filter: drop-shadow(0 1px 1px white);
+      }
+      .pin.below {
+        transform: translate(-50%, 13px);
+      }
+      .pin.below::after {
+        top: -13px;
+        transform: rotate(180deg);
+      }
+      .pin.extra {
+        --color: var(--red);
+      }
+      .toolbar {
+        padding: 0 0 12px;
+      }
+      .metadata {
+        margin-top: 9px;
+        gap: 8px;
+      }
+      .legend:before {
+        background: var(--pin);
+      }
+      .legend.blue:before {
+        background: var(--ink);
+        border-radius: 100%;
+      }
+      .legend.red:before {
+        background: var(--red);
+        border-radius: 100%;
+      }
+      aside {
+        min-width: 0;
+      }
+      aside .status {
+        font-size: 15px;
+        font-weight: 650;
+        color: var(--green);
+      }
+      aside .issue {
+        color: var(--red);
+      }
+      aside small {
+        display: block;
+        line-height: 1.5;
+      }
+      aside h2 {
+        margin-bottom: 3px;
+      }
+      .group {
+        margin: 17px 0;
+        padding-top: 13px;
+        border-top: 1px solid var(--line);
+      }
+      .group p {
+        margin: 7px 0 0;
+        overflow-wrap: anywhere;
+        font-size: 14px;
+      }
+      .item {
+        display: flex;
+        align-items: baseline;
+        gap: 10px;
+        text-align: left;
+        width: 100%;
+        padding: 10px 0;
+        border: none;
+        border-bottom: 1px solid #e6ecf4;
+        border-radius: 0;
+        font-size: 14px;
+      }
+      .item:last-child {
+        border-bottom: 0;
+      }
+      .item:hover {
+        background: #f6f9ff;
+      }
+      .item strong {
+        display: inline-block;
+        min-width: 18px;
+        text-align: center;
+        color: var(--active);
+      }
+      .item .name {
+        flex: 1;
+        overflow-wrap: anywhere;
+      }
+      .item b {
+        white-space: nowrap;
+        font-weight: 600;
+      }
+      .item[data-selected="true"] {
+        background: var(--faint);
+      }
+      .footnote {
+        font-size: 14px;
+        color: var(--muted);
+      }
+      #zero {
+        padding: 42px 12px;
+        text-align: center;
+        border-radius: 8px;
+        background: var(--light);
+      }
+      [hidden] {
+        display: none !important;
+      }
+      footer {
+        padding: 18px 0;
+        border-top: 1px solid var(--line);
+        flex-wrap: wrap;
+      }
+      @media (max-width: 940px) {
+        .workspace {
+          grid-template-columns: 1fr;
+        }
+        #which {
+          width: 285px;
+        }
+        .board button {
+          padding: 8px 6px;
+        }
+        .key {
+          margin-left: 7px;
+        }
+        .viewport {
+          max-height: 66vh;
+        }
+        .board strong {
+          font-size: 14px;
+        }
+      }
+      @media (max-width: 670px) {
+        body {
+          font-size: 14px;
+        }
+        header {
+          height: auto;
+          min-height: 65px;
+          flex-wrap: wrap;
+          padding: 10px 0;
+          gap: 6px;
+        }
+        header strong {
+          font-size: 18px;
+        }
+        header span {
+          display: none;
+        }
+        .board {
+          gap: 3px;
+          margin: 12px 0 9px;
+        }
+        .board button {
+          font-size: 12px;
+          gap: 4px;
+          padding: 8px 1px;
+          text-align: center;
+          align-content: start;
+        }
+        .board strong {
+          font-size: 12px;
+        }
+        .bar {
+          display: grid;
+          gap: 4px;
+          justify-items: stretch;
+          font-size: 12px;
+          margin: 0 4px;
+        }
+        .bar b {
+          width: 100%;
+          text-align: center;
+        }
+        .bar i {
+          height: 4px;
+        }
+        .key {
+          gap: 6px 13px;
+          margin: 0 0 12px;
+        }
+        .key span {
+          font-size: 12px;
+        }
+        #selects,
+        #which {
+          width: 100%;
+        }
+        #which {
+          flex: 1 0 100%;
+        }
+        #filter {
+          flex: 1;
+        }
+        .controls {
+          gap: 10px;
+          align-items: center;
+        }
+        .controls .nav {
+          margin-left: auto;
+        }
+        .modes button {
+          font-size: 13px;
+          padding: 5px 8px;
+        }
+        .toolbar {
+          gap: 6px;
+        }
+        .metadata {
+          justify-content: start;
+        }
+        aside {
+          padding-bottom: 0;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <strong
+        ><svg
+          width="26"
+          height="26"
+          viewBox="0 0 26 26"
+          aria-hidden="true"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+        >
+          <path d="M5 0v26M1 4h24M1 22h19M9 10h10v6H9z" /></svg
+        >Perfectly Aligned<span>Field test</span></strong
+      >
+      <div class="modes" id="splits" role="group" aria-label="Dataset"></div>
+    </header>
+    <main>
+      <div class="row" style="padding-top: 22px">
+        <h1>Which shifts did the agent catch?</h1>
+        <div id="models" class="modes" role="group" aria-label="Agent"></div>
+      </div>
+      <div class="board" id="board" role="group" aria-label="Review method"></div>
+      <div class="key">
+        <span>Exact pages out of 36</span><span>Exact fixes out of 45</span>
+        <details>
+          <summary>How to read this</summary>
+          <p>
+            An exact page has all required fixes in original pixels and no extra suggestions. Each method saw
+            the same screens. Vision used the screenshot alone. Tools allowed custom image analysis. V4 added
+            the released skill. Hints also named groups and edges. Preview used the experimental skill with the
+            same instructions as v4.
+          </p>
+          <p>
+            Choose an agent and method to see its answers. The counts above always cover the full split. Each
+            split includes nine clean controls.
+          </p>
+        </details>
+      </div>
+      <div class="row controls">
+        <div id="selects">
+          <select id="which" aria-label="Screenshot"></select>
+          <select id="filter" aria-label="Filter results">
+            <option value="all">All screenshots</option>
+            <option value="issue">Any mistake</option>
+            <option value="miss">Missed a shift</option>
+            <option value="wrong">Wrong translation</option>
+            <option value="extra">Extra proposal</option>
+            <option value="boxes">Score depends on target area</option>
+            <option value="control">Clean controls</option>
+            <option value="improved">Preview fixed a v4 miss</option>
+            <option value="regressed">Preview lost a v4 success</option>
+          </select>
+        </div>
+        <div class="nav">
+          <button type="button" aria-label="Previous screenshot" id="prev">‹</button
+          ><span id="position" aria-live="polite"></span
+          ><button type="button" id="next" aria-label="Next screenshot">›</button>
+        </div>
+      </div>
+      <p id="zero" hidden>No screenshots match this filter. <button id="reset">Show all</button></p>
+      <div class="workspace" id="workspace">
+        <div class="scene">
+          <div class="row toolbar">
+            <div class="modes" id="layers" role="group" aria-label="Image layer"></div>
+            <div class="modes" id="zoom" role="group" aria-label="Zoom"></div>
+          </div>
+          <div class="viewport" id="viewport" tabindex="0" aria-label="Screenshot, scroll when zoomed">
+            <div class="sheet" id="sheet">
+              <img id="image" alt="" />
+              <div id="marks" aria-hidden="true"></div>
+            </div>
+          </div>
+          <div class="row metadata" id="metadata">
+            <div class="row" id="legend">
+              <small class="legend">Shifted area</small><small class="legend blue">Proposal</small
+              ><small class="legend red">Extra</small>
+            </div>
+            <small id="size"></small>
+          </div>
+        </div>
+        <aside aria-label="Selected review" aria-live="polite" id="review"></aside>
+      </div>
+    </main>
+    <footer>
+      <span>All distances use original PNG pixels. Select a correction to zoom in.</span
+      ><span>Arrow keys switch screenshots. Escape returns to fit.</span>
+    </footer>
+    <script type="application/json" id="data">
+      /*DATA*/
+    </script>
+    <script>
+      const data = JSON.parse(document.getElementById("data").textContent);
+      const $ = id => document.getElementById(id);
+      const modelNames = { luna: "Luna", sol: "Sol 6.2" };
+      const labels = { vision: "Vision", plain: "Tools", v4: "V4", focus: "Hints", v5: "Preview" };
+      const sources = {
+        django: "Django",
+        runner: "Playwright",
+        zerohops: "Zero Hops",
+        calendar: "FullCalendar",
+        search: "Meilisearch",
+        docs: "Rust",
+      };
+      let split = data.splits[0],
+        model = "luna",
+        arm = "v5",
+        layer = "marked",
+        zoom = "fit",
+        list = [],
+        target = null;
+      const result = (p, method = arm) => p.reviews[model + "-" + method];
+      const current = () => list.find(p => p.id === $("which").value);
+      const focusPoint = f => ({ x: f.x ?? (f.left + f.right) / 2, y: f.y ?? (f.top + f.bottom) / 2 });
+      function pageName(p) {
+        const view = p.view
+          .replace(/^(django-|calendar-|Search (administration|catalog) )/, "")
+          .replaceAll("-", " ");
+        return sources[p.app] + " / " + view[0].toUpperCase() + view.slice(1) + " (" + p.scale + "×)";
+      }
+      function add(parent, tag, text = "", className = "") {
+        const el = document.createElement(tag);
+        el.textContent = text;
+        if (className) el.className = className;
+        parent.append(el);
+        return el;
+      }
+      function buttons(id, options, active, select) {
+        const panel = $(id);
+        if (!panel.childElementCount)
+          for (const [key, name] of Object.entries(options)) {
+            const b = add(panel, "button", name);
+            b.dataset.key = key;
+            b.onclick = () => select(key);
+          }
+        for (const b of panel.children) b.setAttribute("aria-pressed", b.dataset.key === active);
+      }
+      function summary() {
+        buttons(
+          "splits",
+          Object.fromEntries(data.splits.map(s => [s, s === "dev" ? "Development" : "Unseen apps"])),
+          split,
+          s => {
+            split = s;
+            refresh();
+          },
+        );
+        buttons("models", modelNames, model, m => {
+          model = m;
+          refresh();
+        });
+        buttons("board", labels, arm, k => {
+          arm = k;
+          refresh();
+        });
+        for (const b of $("board").children) {
+          const type = b.dataset.key;
+          const r = data.summaries.find(
+            s => s.model === data.models[model] && s.phase === split && s.arm === type,
+          );
+          b.replaceChildren();
+          b.setAttribute(
+            "aria-label",
+            labels[type] + ", " + r.exact + " of 36 exact pages, " + r.correct + " of 45 exact fixes",
+          );
+          add(b, "strong", labels[type]);
+          for (const [a, n] of [
+            [r.exact, r.pages],
+            [r.correct, r.targets],
+          ]) {
+            const bar = add(b, "span", "", "bar");
+            add(bar, "i").style.setProperty("--fill", (100 * a) / n + "%");
+            add(bar, "b", a + "/" + n);
+          }
+        }
+      }
+      function refresh() {
+        summary();
+        const last = $("which").value;
+        list = data.pages
+          .filter(p => {
+            if (p.split !== split) return false;
+            const r = result(p);
+            switch ($("filter").value) {
+              case "issue":
+                return !r.exact;
+              case "miss":
+                return r.missed > 0;
+              case "wrong":
+                return r.wrongDirection + r.wrongAmount > 0;
+              case "extra":
+                return r.extras > 0;
+              case "boxes":
+                return r.fullExact !== r.exact || r.fullFixes !== r.correct;
+              case "control":
+                return !p.moves.length;
+              case "improved":
+                return !result(p, "v4").exact && result(p, "v5").exact;
+              case "regressed":
+                return result(p, "v4").exact && !result(p, "v5").exact;
+              default:
+                return true;
+            }
+          })
+          .sort((a, b) => pageName(a).localeCompare(pageName(b)));
+        $("which").replaceChildren(...list.map(p => new Option(pageName(p), p.id)));
+        const selected =
+          list.find(p => p.id === last) ??
+          list.find(p => result(p, "v5").exact && !result(p, "v4").exact && p.moves.length) ??
+          list[0];
+        if (selected) $("which").value = selected.id;
+        for (const id of ["prev", "next"]) $(id).disabled = list.length < 2;
+        $("which").disabled = !list.length;
+        $("workspace").hidden = !list.length;
+        $("zero").hidden = !!list.length;
+        if (selected) show(last !== selected.id);
+        else $("position").textContent = "0 / 0";
+      }
+      function show(reset = true) {
+        const p = current();
+        if (!p) return;
+        $("position").textContent = list.indexOf(p) + 1 + " / " + list.length;
+        if (reset) {
+          target = null;
+          zoom = "fit";
+        }
+        $("image").alt = pageName(p);
+        $("size").textContent = `${p.width} × ${p.height} px · ${p.id}`;
+        paint();
+        review(p);
+      }
+      function advance(by) {
+        const control = $("which");
+        if (!list.length) return;
+        control.selectedIndex = (control.selectedIndex + by + list.length) % list.length;
+        show();
+      }
+      $("prev").onclick = () => advance(-1);
+      $("next").onclick = () => advance(1);
+      $("filter").onchange = refresh;
+      $("which").onchange = () => show();
+      $("reset").onclick = () => {
+        $("filter").value = "all";
+        refresh();
+      };
+      document.addEventListener("keydown", ev => {
+        if (ev.altKey || ev.metaKey || ev.ctrlKey || ev.target.tagName === "SELECT") return;
+        if (ev.key === "Escape") {
+          zoom = "fit";
+          target = null;
+          paint();
+        }
+        if (ev.target.id === "viewport" && zoom !== "fit") return;
+        if (ev.key === "ArrowLeft") advance(-1);
+        if (ev.key === "ArrowRight") advance(1);
+      });
+      function paint() {
+        const p = current();
+        if (!p) return;
+        const r = result(p),
+          marks = $("marks");
+        buttons(
+          "layers",
+          {
+            marked: "Review",
+            boxes: "Full boxes",
+            screen: "Original",
+            clean: "Corrected",
+            guides: "V4 spacing",
+          },
+          layer,
+          k => {
+            layer = k;
+            paint();
+          },
+        );
+        buttons("zoom", { fit: "Fit", 1: "1×", 2: "2×" }, zoom, k => {
+          zoom = k;
+          if (k === "fit") target = null;
+          paint();
+        });
+        const annotated = layer === "marked" || layer === "boxes";
+        const file = annotated ? "screen" : layer;
+        const path = "images/" + p.id + "-" + file + ".png";
+        if ($("image").getAttribute("src") !== path) $("image").src = path;
+        const pct = (v, limit) => (100 * v) / limit + "%";
+        $("sheet").style.width = zoom === "fit" ? "100%" : p.width * Number(zoom) + "px";
+        $("image").style.aspectRatio = p.width + " / " + p.height;
+        $("legend").hidden = !annotated;
+        marks.replaceChildren();
+        if (annotated) {
+          for (const { [layer === "boxes" ? "moved" : "hit"]: b } of p.moves)
+            Object.assign(add(marks, "div", "", "target").style, {
+              top: pct(b.top, p.height),
+              left: pct(b.left, p.width),
+              width: pct(b.right - b.left, p.width),
+              height: pct(b.bottom - b.top, p.height),
+            });
+          for (const [i, f] of (r.fixes || []).entries()) {
+            const pin = add(marks, "div", i + 1, "pin");
+            pin.classList.toggle("extra", r.unmatched.includes(i));
+            pin.classList.toggle("below", f.y < p.height * 0.1);
+            Object.assign(pin.style, {
+              left: pct(f.x, p.width),
+              top: pct(f.y, p.height),
+            });
+          }
+        }
+        const v = $("viewport");
+        if (zoom === "fit") {
+          v.scrollTo(0, 0);
+          return;
+        }
+        const point =
+          target ?? focusPoint(p.moves[0]?.hit ?? r.fixes?.[0] ?? { x: p.width / 2, y: p.height / 2 });
+        const scale = Number(zoom);
+        v.scrollTo(point.x * scale - v.clientWidth / 2, point.y * scale - v.clientHeight / 2);
+      }
+      function review(p) {
+        const panel = $("review"),
+          r = result(p),
+          fixes = r.fixes || [];
+        panel.replaceChildren();
+        add(
+          panel,
+          "h2",
+          modelNames[model] +
+            " with " +
+            {
+              vision: "vision only",
+              plain: "ordinary tools",
+              v4: "v4",
+              focus: "v4 and hints",
+              v5: "the preview",
+            }[arm],
+        );
+        add(
+          panel,
+          "div",
+          r.exact
+            ? "Exact page"
+            : !r.valid
+              ? "Invalid submission"
+              : `${r.correct} of ${p.moves.length} exact · ${r.extras} extra`,
+          "status " + (r.exact ? "" : "issue"),
+        );
+        if (r.fullExact !== r.exact || r.fullFixes !== r.correct)
+          add(
+            panel,
+            "small",
+            "With full element boxes, " +
+              r.fullFixes +
+              " fixes count. The official score uses changed pixels plus a 3 CSS px tolerance. Switch to Full boxes to see the difference.",
+          );
+        const group = title => {
+          const box = add(panel, "section", "", "group");
+          add(box, "h2", title);
+          return box;
+        };
+        function item(box, name, detail, point, badge = "") {
+          const b = add(box, "button", "", "item");
+          if (badge) add(b, "strong", badge);
+          const label = add(b, "span", name, "name");
+          add(label, "small", detail);
+          const delta = point.dx || point.dy;
+          const direction = point.dx ? (delta < 0 ? "←" : "→") : delta < 0 ? "↑" : "↓";
+          add(b, "b", `${direction} ${Math.abs(delta)} px`);
+          b.onclick = () => {
+            target = focusPoint(point.hit || point);
+            layer = "marked";
+            zoom = "2";
+            paint();
+            if (innerWidth <= 940) $("viewport").scrollIntoView({ block: "center" });
+          };
+        }
+        const truth = group("Required corrections");
+        if (!p.moves.length) add(truth, "p", "Clean control. No shift was introduced.");
+        for (const [i, t] of p.moves.entries()) {
+          const m = r.matches[i];
+          const outcomes = {
+            exact: "Exact",
+            missed: "Missed",
+            direction: "Wrong direction",
+            amount: "Wrong distance",
+          };
+          const label = t.text && t.text.length <= 60 ? t.text + " · " + t.group : t.group;
+          item(truth, label, outcomes[m.outcome] + (m.fix === null ? "" : " · Proposal " + (m.fix + 1)), t);
+        }
+        const proposals = group("Agent proposals");
+        for (const [i, f] of fixes.entries()) {
+          item(
+            proposals,
+            f.label,
+            (r.unmatched.includes(i) ? "Extra · " : "") + `x ${Math.round(f.x)}, y ${Math.round(f.y)}`,
+            f,
+            i + 1,
+          );
+        }
+        if (!fixes.length) add(proposals, "p", r.valid ? "No changes proposed." : r.error);
+        if (arm === "v5") {
+          const checks = group("Automatic checks");
+          for (const c of p.checks)
+            item(
+              checks,
+              `${c.edge} edge · ${c.kind}`,
+              `${c.current} px to ${c.typical} px · ${c.support} peers`,
+              c,
+            );
+          if (!p.checks.length) add(checks, "p", "No outlier flagged.");
+        }
+        if (r.valid) {
+          const evidence = group("Agent observations");
+          add(evidence, "p", r.evidence);
+          if (!/^(none|n\/?a)\.?$/i.test(r.feedback.trim())) add(evidence, "p", r.feedback, "footnote");
+        }
+        if (["02acdad4", "79370f0c", "8f2c5cc8", "c462b5b8"].includes(p.id)) {
+          add(
+            group("Capture note"),
+            "p",
+            "This original capture is missing some artwork. A separate sensitivity test repeated this packet with the artwork restored.",
+          );
+        }
+      }
+      refresh();
+    </script>
+  </body>
+</html>

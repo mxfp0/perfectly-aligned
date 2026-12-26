@@ -1,0 +1,417 @@
+--- /dev/null
++++ b/src/peers.ts
+@@ -0,0 +1,319 @@
++import { heightOf, widthOf, type Box } from "./geometry";
++
++type Ink = Box & { count: number; first: number; last: number };
++// Trace local contrast, even on panels that differ from the page background.
++function components(data: Uint8Array | Uint8ClampedArray, w: number, h: number) {
++  if (w * h > 16_000_000) return [];
++  const mask = new Uint8Array(w * h);
++  const delta = (i: number, j: number) =>
++    Math.max(
++      Math.abs(data[i]! - data[j]!),
++      Math.abs(data[i + 1]! - data[j + 1]!),
++      Math.abs(data[i + 2]! - data[j + 2]!),
++    );
++  for (let y = 1; y < h - 1; y++)
++    for (let x = 1; x < w - 1; x++) {
++      const i = y * w + x;
++      if (delta((i - 1) * 4, (i + 1) * 4) >= 48 || delta((i - w) * 4, (i + w) * 4) >= 48) mask[i] = 1;
++    }
++  const parts: Ink[] = [];
++  const stack: number[] = [];
++  function add(i: number) {
++    if (mask[i]) {
++      mask[i] = 0;
++      stack.push(i);
++    }
++  }
++  for (let i = 0; i < mask.length; i++) {
++    if (!mask[i]) continue;
++    let left = w,
++      right = 0,
++      top = h,
++      bottom = 0,
++      pixels = 0,
++      hash = 0;
++    add(i);
++    while (stack.length) {
++      const p = stack.pop()!;
++      const x = p % w,
++        y = Math.floor(p / w);
++      left = Math.min(left, x);
++      right = Math.max(right, x + 1);
++      top = Math.min(top, y);
++      bottom = Math.max(bottom, y + 1);
++      if (++pixels > 1_000_000) return [];
++      // The relative contour doubles as a translation-invariant signature.
++      hash = (Math.imul(hash, 31) + x - (i % w) + (y - Math.floor(i / w)) * 1231) | 0;
++      add(p - 1);
++      add(p + 1);
++      add(p - w);
++      add(p + w);
++    }
++    const width = right - left,
++      height = bottom - top;
++    if (
++      height >= 4 &&
++      height <= 144 &&
++      width >= 2 &&
++      width <= w * 0.9 &&
++      pixels >= 8 &&
++      width < height * 42 &&
++      height < width * 12
++    )
++      parts.push({ left, right, top, bottom, count: 1, first: hash, last: hash });
++    if (parts.length > 12000) return [];
++  }
++  return parts;
++}
++
++function adjacent(a: Ink, b: Ink) {
++  const h = Math.max(heightOf(a), heightOf(b));
++  const vertical = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
++  return (
++    heightOf(a) >= h * 0.45 &&
++    heightOf(b) >= h * 0.45 &&
++    vertical >= h * 0.44 &&
++    b.left - a.right >= -2 &&
++    b.left - a.right <= Math.max(3, Math.floor(h * 0.32))
++  );
++}
++
++export function inkLines(data: Uint8Array | Uint8ClampedArray, w: number, h: number) {
++  const parts = components(data, w, h);
++  const lines: Ink[] = [];
++  const ends = new Map<number, Ink[]>();
++  for (const p of parts.sort((a, b) => a.left - b.left || a.top - b.top)) {
++    const height = heightOf(p);
++    const y = Math.floor((p.top + p.bottom) / 2);
++    let match: Ink | undefined;
++    const slack = Math.ceil(height * 0.4);
++    for (let i = y - slack; i <= y + slack; i++) {
++      const row = ends.get(i);
++      if (!row) continue;
++      for (const line of row) if (adjacent(line, p) && (!match || line.right > match.right)) match = line;
++    }
++    if (match) {
++      match.right = p.right;
++      match.bottom = Math.max(p.bottom, match.bottom);
++      match.top = Math.min(p.top, match.top);
++      match.count++;
++      match.last = p.last;
++    } else {
++      lines.push(p);
++      const row = ends.get(y) ?? [];
++      row.push(p);
++      ends.set(y, row);
++    }
++  }
++  return lines
++    .filter(p => heightOf(p) >= 7 && widthOf(p) >= 5)
++    .sort((a, b) => a.top - b.top || a.left - b.left);
++}
++
++type Edge = "left" | "right" | "top" | "bottom";
++type Item = Box & Partial<Pick<Ink, "first" | "last" | "count">>;
++type Check = {
++  edge: Edge;
++  at: number;
++  target: Box;
++  shift: number;
++  support: number;
++  identical: number;
++  total: number;
++  score: number;
++  kind: "box" | "ink";
++};
++// Avoid proposing a move for a counter inside a glyph or one letter inside a word.
++function isFragment(a: Item, items: Item[]) {
++  const h = heightOf(a);
++  if (a.count !== 1 || widthOf(a) >= h * 1.5) return false;
++  return items.some(b => {
++    if (a === b) return false;
++    if (
++      a.left >= b.left &&
++      a.right <= b.right &&
++      a.top >= b.top &&
++      a.bottom <= b.bottom &&
++      heightOf(b) <= h * 3.5
++    )
++      return true;
++    const overlap = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
++    const gap = Math.max(a.left - b.right, b.left - a.right);
++    return overlap >= h * 0.6 && gap <= h * 0.54 && heightOf(b) >= h * 0.75 && heightOf(b) <= h * 1.5;
++  });
++}
++
++function neighbors(a: Item, items: Item[]) {
++  const size = heightOf(a);
++  let left = false,
++    right = false;
++  for (const b of items) {
++    if (
++      b === a ||
++      b.top >= a.bottom ||
++      b.bottom <= a.top ||
++      heightOf(b) < size * 0.65 ||
++      heightOf(b) > size * 1.5
++    )
++      continue;
++    left ||= b.right <= a.left + 1 && a.left - b.right <= size * 0.68;
++    right ||= b.left >= a.right - 1 && b.left - a.right <= size * 0.68;
++  }
++  return { left, right };
++}
++
++function regularSpacing(items: Item[], start: Edge, end: Edge) {
++  const positions = items.map(p => (p[start] + p[end]) / 2).sort((a, b) => a - b);
++  const gaps = positions.slice(1).map((p, i) => p - positions[i]!);
++  const largest = Math.max(...gaps);
++  return largest - Math.min(...gaps) <= Math.max(3, largest * 0.08);
++}
++
++export function findChecks(items: Item[], kind: "box" | "ink"): Check[] {
++  if (items.length > 1800) return [];
++  const checks: Check[] = [];
++  const candidates = items.filter(
++    a => heightOf(a) >= 7 && heightOf(a) <= 140 && widthOf(a) >= heightOf(a) * 0.74 && !isFragment(a, items),
++  );
++  for (const edge of ["left", "right", "top", "bottom"] as const) {
++    const x = edge === "left" || edge === "right";
++    const start = x ? "top" : "left",
++      end = x ? "bottom" : "right";
++    const sig = edge === "right" ? "last" : "first";
++    for (const a of candidates) {
++      const size = heightOf(a);
++      const window = Math.min(24, Math.round(size * 0.86));
++      const peers = items.filter(
++        b =>
++          b !== a &&
++          Math.abs(b[edge] - a[edge]) <= window &&
++          (a[start] >= b[end] - 1 || b[start] >= a[end] - 1) &&
++          Math.abs(b[start] - a[start]) <= size * (x ? 22 : 64) &&
++          heightOf(b) >= size * 0.72 &&
++          heightOf(b) <= size * 1.35 &&
++          (kind === "ink" || Math.abs(widthOf(a) - widthOf(b)) <= Math.max(2, widthOf(a) * 0.12)),
++      );
++      if (peers.length < 2) continue;
++      peers.sort((b, c) => Math.abs(a[start] - b[start]) - Math.abs(a[start] - c[start]));
++      const local = peers.slice(0, 12);
++      const positions = local.map(p => p[edge]).sort((a, b) => a - b);
++      let at = positions[Math.floor(positions.length / 2)]!;
++      const copies = local.filter(
++        p => a[sig] !== undefined && a[sig] === p[sig] && Math.abs(at - p[edge]) <= 1,
++      );
++      if (copies.length && copies.every(p => p[edge] === copies[0]![edge])) at = copies[0]![edge];
++      const shift = at - a[edge],
++        d = Math.abs(shift);
++      if (d < 2) continue;
++      const support = local.filter(p => Math.abs(p[edge] - at) <= 1);
++      const identical = support.filter(p => a[sig] !== undefined && a[sig] === p[sig]).length;
++      const exact = support.filter(p => p[edge] === at).length;
++      const same = local.filter(p => Math.abs(p[edge] - a[edge]) <= 1).length;
++      if (same || support.length < 2 || support.length < local.length * 0.7) continue;
++      // A centered icon or right-aligned value can have a perfectly legitimate inset.
++      const center = (p: Item) => (x ? (p.left + p.right) / 2 : (p.top + p.bottom) / 2);
++      if (support.filter(p => Math.abs(center(p) - center(a)) <= 1).length > support.length / 2) continue;
++      const opposite = ({ left: "right", right: "left", top: "bottom", bottom: "top" } as const)[edge];
++      if (support.filter(p => Math.abs(p[opposite] - a[opposite]) <= 1).length > support.length / 2) continue;
++      const bracket = support.some(b => b[start] < a[start]) && support.some(b => b[start] > a[start]);
++      const near = support.every(p => heightOf(p) === size);
++      const adjacent = x ? neighbors(a, items) : { left: false, right: false };
++      if (kind === "ink" && adjacent.left && adjacent.right) continue;
++      const interior = edge === "left" ? adjacent.left : adjacent.right;
++      const sameShape = support.filter(p => heightOf(p) === heightOf(a) && widthOf(a) === widthOf(p)).length;
++      const regular = regularSpacing([a, ...support], start, end);
++      if (!bracket && identical === 0 && !sameShape && x && kind === "ink") continue;
++      if (!bracket && support.length <= 3 && !sameShape) continue;
++      if (x && widthOf(a) <= size && sameShape === 0 && kind === "ink" && !regular) continue;
++
++      // Rank corroborating observations. These weights are heuristics, not probabilities.
++      const score =
++        Math.min(6, support.length) +
++        Math.min(3, identical) * 3 +
++        (bracket ? 3 : 0) +
++        (near ? 1 : 0) +
++        (exact === support.length ? 2 : 0) +
++        (kind === "box" ? 3 : 0) +
++        Math.min(3, Math.floor((d / size) * 10)) -
++        (interior ? 5 : 0) +
++        (sameShape >= 2 ? 4 : 0) +
++        (regular ? 6 : 0) +
++        (!x && sameShape >= 2 && regular && identical > 0 ? 5 : 0) +
++        (x && edge === "left" && exact >= 6 && exact === support.length ? 3 : 0);
++      checks.push({
++        edge,
++        at,
++        target: a,
++        shift,
++        support: support.length,
++        identical,
++        total: local.length,
++        score,
++        kind,
++      });
++    }
++  }
++  for (const a of checks) {
++    const horizontal = a.edge === "left" || a.edge === "right";
++    if (
++      checks.some(
++        b =>
++          a !== b &&
++          a.target === b.target &&
++          a.shift === b.shift &&
++          (b.edge === "left" || b.edge === "right") === horizontal,
++      )
++    )
++      a.score += 4;
++  }
++  return checks.sort((a, b) => b.score - a.score);
++}
++
++function sameTarget(a: Check, b: Check) {
++  const x = a.target,
++    y = b.target;
++  const dx = Math.max(0, x.left - y.right, y.left - x.right);
++  const dy = Math.max(0, x.top - y.bottom, y.top - x.bottom);
++  if (!dx && !dy) return true;
++  const h = Math.max(heightOf(x), heightOf(y));
++  if (Math.abs(a.shift - b.shift) > 1) return false;
++  return (dy === 0 && dx <= h * 1.45) || (dx === 0 && dy <= h * 0.25);
++}
++
++export function inspectPeers(lines: Ink[], boxes: Box[], threshold = 19) {
++  const checks = [...findChecks(lines, "ink"), ...findChecks(boxes, "box")].sort((a, b) => b.score - a.score);
++  const chosen: Check[] = [];
++  for (const a of checks) {
++    if (a.score < threshold || chosen.length === 12) break;
++    if (chosen.some(b => sameTarget(a, b))) continue;
++    chosen.push(a);
++  }
++  return chosen;
++}
++export function location(a: Check) {
++  const r = a.target;
++  const pad = Math.min(heightOf(r) * 0.65, widthOf(r) / 2);
++  return {
++    x: Math.floor(
++      a.edge === "left" ? r.left + pad : a.edge === "right" ? r.right - pad : (r.left + r.right) / 2,
++    ),
++    y: Math.floor((r.top + r.bottom) / 2),
++  };
++}
++
++export function reviewPeers(data: Uint8Array | Uint8ClampedArray, width: number, height: number, boxes: Box[]) {
++  return inspectPeers(inkLines(data, width, height), boxes).map(check => {
++    const { edge, at, shift, kind, support, target } = check;
++    const horizontal = edge === "left" || edge === "right";
++    return {
++      ...location(check),
++      kind,
++      edge,
++      current: target[edge],
++      typical: at,
++      support,
++      dx: horizontal ? shift : 0,
++      dy: horizontal ? 0 : shift,
++    };
++  });
++}
+--- a/src/command.ts
++++ b/src/command.ts
+@@ -3,6 +3,7 @@
+ import { basename, dirname, join, parse, resolve } from "node:path";
+ import { parseArgs } from "node:util";
+ import { analyze, type Layout } from "./analyze";
++import { reviewPeers } from "./peers";
+ import { snapPoint } from "./guides";
+ import { compare, modes, type Mode, type Selection } from "./overlay";
+ 
+@@ -129,7 +130,8 @@
+   const layout = analyze(data, width, height, values.group);
+   const selection = select(layout, values.snap, values.pair, mode === "boxes");
+   const comparison = compare(selection);
+-  const report = { ...layout, selection, comparison };
++  const peerChecks = reviewPeers(data, width, height, layout.boxes);
++  const report = { peerChecks, ...layout, selection, comparison };
+   const { dir, name } = parse(input);
+   const outputDir =
+     renderer.portable && !values.out ? await mkdtemp(join(tmpdir(), "perfectly-aligned-")) : dir;
+@@ -152,7 +154,7 @@
+   await writeFile(files.json, JSON.stringify(report, null, 2) + "\n");
+   if (renderer.portable && !values.full) {
+     const snap = selection?.kind === "guide" ? selection.point : undefined;
+-    console.log(JSON.stringify({ files, ...summary(layout), snap, comparison }));
++    console.log(JSON.stringify({ files, peerChecks, ...summary(layout), snap, comparison }));
+   } else {
+     console.error(
+       `${basename(input)} · ${width} × ${height} px · ${layout.regions.length} regions · ${prefix}.{png,json${values.html ? ",html" : ""}}`,
+--- a/skills/perfectly-aligned/SKILL.md
++++ b/skills/perfectly-aligned/SKILL.md
+@@ -14,6 +14,10 @@
+ ```
+ 
+ Open the annotated PNG at `files.png` and check the JSON on stdout. Each run writes to a new temporary directory.
++
++Start with `peerChecks`. Inspect **each** suggested point `x,y` on the original. Each check compares a local ink or box edge (`current`) with a repeated coordinate (`typical`). `support` counts agreeing peers. If those items have the same role and belong to the same group, `dx,dy` is the candidate correction in original PNG pixels. Right and down are positive. Keep these coordinates at the original scale, even in a resized preview.
++
++Verify the neighboring items before moving anything. Keep intentional indentation and centered icons, and check for different glyph bearings. A check can identify one fragment of a larger component. Count the component once. Check other rows and columns too. An empty list means no strong signal was found, and large regions can hide internal offsets. In a dense table, compare the same edge of text, icons and controls separately on the original pixels.
+ 
+ Use `regions` for text blocks and the overall layout. Check `boxes` for cards, buttons, badges and fields, especially when a whole panel appears as one region. A card and its button can each have a B ID. The box pass follows flat fills, thin borders, circular rims and two-tone tracks. Check the original for shadows, clipped corners, letter shapes and merged controls before relying on a box.
+ 
+--- /dev/null
++++ b/test/peers.test.ts
+@@ -0,0 +1,50 @@
++import { test, expect } from "bun:test";
++import { reviewPeers } from "../src/peers";
++
++const width = 480,
++  height = 340;
++function render(mode: "aligned" | "shift" | "centered", reverse = false) {
++  const bg = reverse ? 20 : 240;
++  const data = Buffer.alloc(width * height * 4, bg);
++  for (let i = 0; i < 7; i++) {
++    const narrow = i === 4 && mode === "centered" ? 6 : 0;
++    const left = 80 + (mode === "shift" && i === 4 ? 6 : 0) + narrow;
++    for (let y = 30 + 40 * i; y < 46 + 40 * i; y++)
++      data.fill(255 - bg, 4 * (width * y + left), 4 * (width * y + left + 48 - narrow * 2));
++  }
++  return reviewPeers(data, width, height, []);
++}
++
++test("finds the single shifted item on light and dark panels, without doubling both edges", () => {
++  for (const reverse of [true, false]) {
++    const checks = render("shift", reverse);
++    expect(checks).toHaveLength(1);
++    expect(checks[0]).toMatchObject({ dx: -6, dy: 0, support: 6, y: 198 });
++    expect(checks[0]!.x).toBeGreaterThanOrEqual(86);
++    expect(checks[0]!.x).toBeLessThan(134);
++  }
++});
++test("preserves alignment and an intentional center across unequal widths", () => {
++  expect(render("aligned")).toEqual([]);
++  expect(render("centered")).toEqual([]);
++});
++test("detects shifted controls on a row and keeps the sign in original image pixels", () => {
++  const boxes = Array.from({ length: 6 }, (_, i) => ({
++    left: 15 + 70 * i,
++    right: 65 + 70 * i,
++    top: i === 2 ? 84 : 90,
++    bottom: i === 2 ? 108 : 114,
++  }));
++  const checks = reviewPeers(Buffer.alloc(width * height * 4), width, height, boxes);
++  expect(checks).toHaveLength(1);
++  expect(checks[0]).toMatchObject({ dx: 0, dy: 6, kind: "box", support: 5 });
++  expect(checks[0]!.x).toBe(180);
++});
++test("a single unrelated pair supplies too little evidence", () => {
++  expect(
++    reviewPeers(Buffer.alloc(16 * 16 * 4), 16, 16, [
++      { left: 4, right: 15, top: 2, bottom: 13 },
++      { left: 1, right: 12, top: 21, bottom: 32 },
++    ]),
++  ).toEqual([]);
++});

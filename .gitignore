@@ -1,0 +1,5 @@
+node_modules/
+dist/
+*.guides.png
+*.guides.json
+*.guides.html

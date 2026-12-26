@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Perfectly Aligned · Screenshot ruler</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        color: var(--foreground, light-dark(#192433, #e3eaf3));
+        font: 13px/1.45 var(--font-sans, system-ui, sans-serif);
+        color-scheme: light dark;
+      }
+      main {
+        max-width: 1440px;
+        margin: auto;
+      }
+      header,
+      nav,
+      footer,
+      label,
+      button,
+      .files,
+      .tools {
+        display: flex;
+        align-items: center;
+      }
+      header,
+      footer {
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      header {
+        margin: 0 0 10px;
+      }
+      nav {
+        gap: 2px;
+        padding: 3px;
+        border-radius: 9px;
+        background: var(--secondary, light-dark(#e9eef3, #252b33));
+      }
+      button,
+      select {
+        font: inherit;
+        font-weight: 530;
+        color: inherit;
+        background: transparent;
+        border: 0;
+        cursor: pointer;
+        border-radius: 6px;
+        min-height: 31px;
+      }
+      button {
+        padding: 4px 10px;
+        gap: 6px;
+        justify-content: center;
+      }
+      button:hover,
+      select:hover {
+        background: color-mix(in srgb, currentColor 8%, transparent);
+      }
+      button[aria-pressed="true"] {
+        color: var(--foreground, light-dark(#14202e, #feffff));
+        background: var(--background, light-dark(#fff, #48515f));
+        box-shadow: 0 1px 3px #00162726;
+      }
+      :focus-visible {
+        outline: 2px solid var(--ring, #128eaa);
+        outline-offset: 2px;
+      }
+      label {
+        gap: 4px;
+        font-size: 12px;
+      }
+      select {
+        padding: 2px 3px;
+        font-variant-numeric: tabular-nums;
+      }
+      .files {
+        gap: 1px;
+      }
+      .tools {
+        gap: 6px;
+      }
+      #snap {
+        padding-inline: 8px;
+        border: 1px solid var(--border, #8194a650);
+        box-shadow: none;
+      }
+      #snap[aria-pressed="true"] {
+        color: light-dark(#006a63, #7ff7e7);
+        background: light-dark(#dff8ef, #103b39);
+        border-color: transparent;
+      }
+      #snap:disabled,
+      select:disabled {
+        opacity: 0.46;
+        cursor: default;
+      }
+      .files button {
+        padding-inline: 8px;
+      }
+      button svg,
+      label svg {
+        height: 15px;
+        width: 15px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.6;
+        stroke-linejoin: round;
+        stroke-linecap: round;
+      }
+      #stage {
+        position: relative;
+        overflow: hidden;
+        border-radius: var(--radius, 8px);
+        user-select: none;
+        touch-action: pinch-zoom;
+        cursor: crosshair;
+      }
+      #stage.clean {
+        cursor: auto;
+      }
+      #stage img {
+        display: block;
+        width: 100%;
+        pointer-events: none;
+      }
+      #layer,
+      #layer svg {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+      }
+      #layer [data-group] {
+        pointer-events: all;
+        cursor: pointer;
+      }
+      #hover {
+        position: absolute;
+        pointer-events: none;
+        outline: 1.5px solid #60f5e1;
+        background: #60f5e119;
+        box-shadow: 0 0 0 2.5px #10192975;
+      }
+      #snap-x,
+      #snap-y {
+        pointer-events: none;
+        position: absolute;
+        box-shadow: 0 0 0 1px #1019298c;
+      }
+      #snap-x {
+        top: 0;
+        height: 100%;
+        width: 1.5px;
+        background: #60f5e1;
+      }
+      #snap-y {
+        left: 0;
+        width: 100%;
+        height: 1.5px;
+        background: #ffbc79;
+      }
+      footer {
+        margin-top: 9px;
+        color: var(--muted-foreground, light-dark(#505f6d, #abb8c7));
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+      }
+      #status {
+        flex: 1;
+      }
+      #size {
+        white-space: nowrap;
+        font-family: var(--font-mono, ui-monospace, monospace);
+        font-size: 11px;
+      }
+      #clear {
+        min-height: 24px;
+        padding: 2px 6px;
+        color: var(--foreground, inherit);
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+      [hidden] {
+        display: none;
+      }
+      @media (min-width: 762px) and (max-width: 910px) {
+        nav button {
+          padding-inline: 5px;
+        }
+      }
+      @media (max-width: 761px) {
+        nav {
+          width: 100%;
+        }
+        nav button {
+          flex: 1;
+          padding-inline: 5px;
+        }
+        header {
+          gap: 4px;
+          margin-bottom: 6px;
+        }
+        #size {
+          display: none;
+        }
+      }
+      @media (max-width: 410px) {
+        nav button {
+          padding-inline: 3px;
+          font-size: 12px;
+        }
+        .files button svg {
+          display: none;
+        }
+      }
+      @media (max-width: 385px) {
+        nav {
+          display: grid;
+          grid-template-columns: repeat(4, 1fr);
+        }
+        button svg,
+        label svg {
+          display: none;
+        }
+        .files button {
+          padding-inline: 5px;
+        }
+      }
+      @media (min-width: 980px) {
+        main {
+          margin: 20px auto;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <nav aria-label="Overlay">
+          <button data-mode="spacing">Spacing</button>
+          <button data-mode="groups">Groups</button>
+          <button data-mode="guides">Guides</button>
+          <button data-mode="ids">IDs</button>
+          <button data-mode="boxes">Boxes</button>
+          <button data-mode="grid">Grid</button>
+          <button data-mode="original">Original</button>
+        </nav>
+        <div class="tools">
+          <button id="snap" aria-pressed="true" aria-label="Snap to detected guides">
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M3 3h4v8a3 3 0 0 0 6 0V3h4v8a7 7 0 0 1-14 0ZM3 7h4m6 0h4" /></svg
+            >Snap
+          </button>
+          <label>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 2v16m6-16v16M2 7h16M2 13h16" /></svg>
+            <select id="step" aria-label="Grid spacing">
+              <option value="0">Grid off</option>
+              <option value="8">8 px</option>
+              <option value="16">16 px</option>
+              <option value="32">32 px</option>
+              <option value="64">64 px</option>
+              <option value="100">100 px</option>
+              <option value="128">128 px</option>
+            </select>
+          </label>
+        </div>
+        <div class="files">
+          <input hidden type="file" id="file" accept="image/png,image/jpeg,image/webp" />
+          <button id="open" aria-label="Open another screenshot">
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M3 9V5a1 1 0 0 1 1-1h4l2 2h6a1 1 0 0 1 1 1v2M3 16 1.5 9h17L17 16z" /></svg
+            >Open
+          </button>
+          <button id="png" aria-label="Save annotated PNG">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v10m-4-4 4 4 4-4m-11 5v4h14v-4" /></svg
+            >PNG
+          </button>
+          <button id="json" aria-label="Save measurements as JSON">
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <path
+                d="M7 2Q5 2 5 5v2q0 3-3 3 3 0 3 3v2q0 3 2 3M13 2q2 0 2 3v2q0 3 3 3-3 0-3 3v2q0 3-2 3"
+              /></svg
+            >JSON
+          </button>
+        </div>
+      </header>
+      <div id="stage">
+        <img id="image" alt="Screenshot being measured" draggable="false" src="__IMAGE__" />
+        <div id="layer" aria-hidden="true"></div>
+        <div id="hover" hidden></div>
+        <div id="snap-x" hidden></div>
+        <div id="snap-y" hidden></div>
+      </div>
+      <footer>
+        <span id="status" role="status"></span>
+        <button id="clear" hidden>Clear</button>
+        <span id="size"></span>
+      </footer>
+    </main>
+    <script>
+      window.initial = __STATE__;
+    </script>
+    <script>
+      __SCRIPT__;
+    </script>
+  </body>
+</html>

@@ -1,0 +1,455 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>What belongs together? · Perfectly Aligned</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        color: #172924;
+        background: #f8f9f6;
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        --muted: #52645d;
+        --rule: #d0d9d3;
+        --accent: #156346;
+      }
+      body,
+      h1,
+      h2,
+      p,
+      figure,
+      dl,
+      dd {
+        margin: 0;
+      }
+      main {
+        width: min(1160px, 93%);
+        margin: 0 auto;
+        padding: 34px 0;
+      }
+      header,
+      .controls,
+      figure > div,
+      figcaption {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      header {
+        border-bottom: 1px solid var(--rule);
+        padding-bottom: 18px;
+        font-size: 14px;
+        color: var(--muted);
+      }
+      mark {
+        font-weight: 680;
+        letter-spacing: -0.3px;
+        background: none;
+        color: var(--accent);
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      svg {
+        color: inherit;
+      }
+      h1 {
+        font-size: clamp(28px, 4vw, 47px);
+        line-height: 1.13;
+        font-weight: 650;
+        letter-spacing: -0.05em;
+        margin: 28px 0 10px;
+      }
+      .intro {
+        color: var(--muted);
+        max-width: 70ch;
+      }
+      .controls {
+        margin: 26px 0 20px;
+        align-items: flex-end;
+      }
+      label,
+      .label,
+      dt {
+        font-weight: 595;
+        font-size: 13px;
+        color: var(--muted);
+        display: block;
+      }
+      select,
+      button {
+        font: inherit;
+        font-weight: 540;
+        font-size: 14px;
+        border: 1px solid var(--rule);
+        border-radius: 8px;
+        color: inherit;
+        background: white;
+        min-height: 42px;
+        padding: 8px 14px;
+        cursor: pointer;
+      }
+      select {
+        display: block;
+        width: 244px;
+        max-width: 100%;
+        margin-top: 5px;
+      }
+      button:hover,
+      select:hover {
+        border-color: var(--accent);
+      }
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid #489775;
+        outline-offset: 3px;
+      }
+      nav {
+        display: flex;
+        margin-top: 5px;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      button[aria-pressed="true"] {
+        color: white;
+        background: #16593f;
+        border-color: #16593f;
+      }
+      #task {
+        padding: 18px 0;
+        border-top: 1px solid var(--rule);
+        font-size: 18px;
+        letter-spacing: -0.02em;
+      }
+      #views {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 16px;
+      }
+      figure {
+        min-width: 0;
+        background: white;
+        overflow: hidden;
+        border: 1px solid var(--rule);
+        border-radius: 12px;
+      }
+      figure > div,
+      figcaption {
+        padding: 14px 18px;
+      }
+      h2 {
+        font-size: 16px;
+        font-weight: 645;
+        letter-spacing: -0.02em;
+      }
+      figure button,
+      dialog button {
+        font-size: 13px;
+        min-height: 32px;
+        padding: 5px 10px;
+        color: var(--accent);
+      }
+      .shot {
+        display: grid;
+        grid-template-columns: 100%;
+        align-items: center;
+        position: relative;
+        padding: 0;
+        min-height: 148px;
+        overflow: hidden;
+        background: repeating-linear-gradient(135deg, #f3f5f2, #f3f5f2 4px, #eff2ef 4px, #eff2ef 5px);
+        border-block: 1px solid #e6e9e5;
+      }
+      .clip {
+        width: 100%;
+        position: relative;
+        overflow: hidden;
+        container-type: inline-size;
+      }
+      img {
+        display: block;
+      }
+      .clip img {
+        position: absolute;
+        height: auto;
+        max-width: none;
+      }
+      figcaption {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+      }
+      dt {
+        font-weight: 500;
+        line-height: 1.3;
+      }
+      dd {
+        font-size: 20px;
+        letter-spacing: -0.03em;
+        font-variant-numeric: tabular-nums;
+        font-weight: 610;
+        margin-top: 3px;
+      }
+      article {
+        margin-top: 26px;
+        padding-left: 17px;
+        border-left: 3px solid #459070;
+      }
+      article h2 {
+        font-size: 19px;
+      }
+      article p {
+        max-width: 84ch;
+        color: #394e45;
+        margin-top: 5px;
+      }
+      small {
+        display: block;
+        color: var(--muted);
+        margin: 24px 0 0;
+        font-size: 13px;
+      }
+      dialog {
+        border: none;
+        border-radius: 12px;
+        padding: 12px;
+        width: min(1024px, 97vw);
+        max-width: 97vw;
+      }
+      dialog form {
+        display: flex;
+        justify-content: space-between;
+        margin-bottom: 10px;
+      }
+      dialog::backdrop {
+        background: #10241ed6;
+      }
+      #viewport {
+        max-height: 78vh;
+        overflow: auto;
+      }
+      dialog img {
+        width: auto;
+        height: auto;
+        max-width: 100%;
+        max-height: 78vh;
+        object-fit: contain;
+        margin: auto;
+      }
+      #viewport.actual img {
+        max-width: none;
+        max-height: none;
+      }
+      @media (max-width: 780px) {
+        main {
+          padding-top: 18px;
+          width: 92%;
+        }
+        #views {
+          grid-template-columns: 1fr;
+        }
+        #task {
+          font-size: 16px;
+        }
+        .controls {
+          gap: 16px;
+          margin-top: 20px;
+        }
+        button {
+          padding-inline: 10px;
+          font-size: 13px;
+        }
+        figure > div,
+        figcaption {
+          padding: 12px 14px;
+        }
+        .shot {
+          min-height: 90px;
+        }
+        .label {
+          margin-top: 1px;
+        }
+        h1 {
+          margin-top: 22px;
+        }
+        header {
+          font-size: 13px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <mark
+          ><svg
+            width="22"
+            height="22"
+            viewBox="0 0 22 22"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.2"
+            stroke-linecap="round"
+            aria-hidden="true"
+          >
+            <path d="M3 2v18M8 5h11M8 11h6M8 17h11" /></svg
+          >Perfectly Aligned</mark
+        ><span>8 layouts · 48 screens</span>
+      </header>
+      <h1>What belongs together?</h1>
+      <p class="intro">
+        Look at the task, then decide which label each detail belongs to. Change the spacing or add a visual
+        boundary and see how the reading changes.
+      </p>
+      <div class="controls">
+        <label>Example<select id="scene"></select></label>
+        <div>
+          <div class="label" id="compare">Compare</div>
+          <nav aria-labelledby="compare">
+            <button data-pair="competing,connected" aria-pressed="true">Closer neighbor</button>
+            <button data-pair="even,bounded" aria-pressed="false">Equal gaps</button>
+            <button data-pair="reversed,near" aria-pressed="false">Swap the gaps</button>
+          </nav>
+        </div>
+      </div>
+      <section aria-live="polite">
+        <p id="task"></p>
+        <div id="views"></div>
+        <article>
+          <h2 id="owner"></h2>
+          <p id="reading"></p>
+        </article>
+      </section>
+      <small
+        >Distances use the rendered layout boxes at 1×. The visible edges of letters can leave more space. Open
+        a full screen to check the surrounding context.</small
+      >
+    </main>
+    <dialog aria-label="Full screenshot">
+      <form method="dialog"><button id="zoom" type="button">Actual size</button><button>Close</button></form>
+      <div id="viewport" tabindex="0"><img alt="" width="1000" height="720" /></div>
+    </dialog>
+    <template>
+      <figure>
+        <div>
+          <h2></h2>
+          <button>Full screen</button>
+        </div>
+        <div class="shot">
+          <div class="clip"><img alt="" /></div>
+        </div>
+        <figcaption>
+          <dl>
+            <dt>Gap to intended label</dt>
+            <dd></dd>
+          </dl>
+          <dl>
+            <dt>Gap to other label</dt>
+            <dd></dd>
+          </dl>
+        </figcaption>
+      </figure>
+    </template>
+    <script>
+      const data = __DATA__;
+      const $ = q => document.querySelector(q);
+      const examples = {
+        "library-account": "Library holds",
+        "receipt-email-settings": "Receipt settings",
+        "publishing-editions": "Proof approval",
+        "rollout-timeline": "Deployment timeline",
+        "cold-chain-inspection": "Shipment inspection",
+        "proof-editor": "Editor shortcuts",
+        "freight-dispatch": "Driver appointments",
+        "invoice-review-actions": "Invoice approval",
+      };
+      const cues = {
+        competing:
+          "The other label is closer. A shared area or a line can make the intended relationship clear without moving anything.",
+        even: "The gaps are equal. Check whether wording and styling are already clear enough. A boundary adds another cue without changing the spacing.",
+        reversed:
+          "The first layout puts the detail closer to the competing label. Swapping the gaps supports the intended reading without adding decoration.",
+      };
+      const labels = {
+        competing: "Without a boundary",
+        connected: "With a boundary",
+        even: "Without a boundary",
+        bounded: "With a boundary",
+        near: "Closer to its label",
+        reversed: "Closer to the other label",
+      };
+      const scene = $("#scene"),
+        dialog = $("dialog"),
+        panel = $("#views");
+      for (const [id, title] of Object.entries(examples)) scene.add(new Option(title, id));
+      function draw() {
+        const choice = $('button[aria-pressed="true"]').dataset.pair.split(",");
+        const pair = choice.map(key => data.find(c => c.family === scene.value && c.variant === key));
+        const c = pair[0];
+        $("#task").textContent = c.task;
+        $("#owner").textContent = "“" + c.target + "” belongs with “" + c.neighbors[c.owner] + "”";
+        $("#reading").textContent = cues[c.variant];
+        panel.replaceChildren();
+        const boxes = pair.flatMap(q => q.bounds);
+        const left = Math.max(0, Math.floor(Math.min(...boxes.map(b => b.left))) - 28);
+        const pad = c.axis === "x" ? 12 : 22;
+        const top = Math.max(0, Math.floor(Math.min(...boxes.map(b => b.top))) - pad);
+        const right = Math.min(1000, Math.ceil(Math.max(...boxes.map(b => b.right))) + 28);
+        const bottom = Math.min(720, Math.ceil(Math.max(...boxes.map(b => b.bottom))) + pad);
+        const width = c.axis === "y" ? Math.min(482, right - left) : right - left;
+        for (const item of pair) {
+          const f = $("template").content.firstElementChild.cloneNode(true);
+          f.querySelector("h2").textContent = labels[item.variant];
+          const image = f.querySelector("img");
+          image.src = item.source;
+          image.alt = [item.neighbors[0], item.target, item.neighbors[1], labels[item.variant]].join(". ");
+          f.querySelector(".clip").style.aspectRatio = width + "/" + (bottom - top);
+          image.style.cssText =
+            "width:" +
+            100000 / width +
+            "cqw;left:" +
+            (-100 * left) / width +
+            "cqw;top:" +
+            (-100 * top) / width +
+            "cqw";
+          const open = f.querySelector("button");
+          open.setAttribute("aria-label", "Full screen · " + labels[item.variant]);
+          open.onclick = () => {
+            const full = dialog.querySelector("img"),
+              viewport = $("#viewport"),
+              zoom = $("#zoom");
+            full.src = image.src;
+            full.alt = image.alt;
+            function resize(actual) {
+              viewport.classList.toggle("actual", actual);
+              zoom.textContent = actual ? "Fit screen" : "Actual size";
+              viewport.scrollLeft = actual ? left + (width - viewport.clientWidth) / 2 : 0;
+              viewport.scrollTop = actual ? (top + bottom - viewport.clientHeight) / 2 : 0;
+            }
+            zoom.onclick = () => resize(!viewport.classList.contains("actual"));
+            dialog.showModal();
+            resize(false);
+          };
+          const [a, b] = f.querySelectorAll("dd");
+          a.textContent = item.inside + " px";
+          b.textContent = item.outside + " px";
+          panel.append(f);
+        }
+      }
+      for (const button of document.querySelectorAll("nav button"))
+        button.onclick = () => {
+          $('button[aria-pressed="true"]').setAttribute("aria-pressed", "false");
+          button.setAttribute("aria-pressed", "true");
+          draw();
+        };
+      scene.onchange = draw;
+      draw();
+    </script>
+  </body>
+</html>

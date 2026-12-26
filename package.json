@@ -1,0 +1,26 @@
+{
+  "name": "perfectly-aligned",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "measure": "bun src/cli.ts",
+    "demo": "bun run measure example/zero-hops.png --html",
+    "benchmark:generate": "bun benchmark/generate.ts",
+    "benchmark:measure": "bun benchmark/measure.ts",
+    "benchmark:report": "bun benchmark/report.ts",
+    "check": "tsc --noEmit",
+    "test": "bun test",
+    "build:skill": "bun src/build-skill.ts",
+    "package:skill": "bun run build:skill && mkdir -p dist && cd skills && zip -Xq - perfectly-aligned/SKILL.md perfectly-aligned/agents/openai.yaml perfectly-aligned/scripts/measure.cjs > ../dist/perfectly-aligned.zip"
+  },
+  "dependencies": {
+    "sharp": "^0.35.6"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0",
+    "@types/pngjs": "6.0.5",
+    "playwright-core": "1.64.1",
+    "pngjs": "7.0.0",
+    "typescript": "^7.1.2"
+  }
+}

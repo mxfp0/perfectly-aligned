@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Perfectly Aligned | CSS repairs</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    :root {
+      --ink: #202d43;
+      --muted: #546783;
+      --blue: #204dbb;
+      --green: #10715e;
+      --difference: #91520c;
+      --line: #cfd9e7;
+    }
+    body {
+      max-width: 1640px;
+      margin: auto;
+      padding: 0 clamp(12px, 3vw, 44px);
+      color: var(--ink);
+      font:
+        15px/1.5 -apple-system,
+        BlinkMacSystemFont,
+        "Segoe UI",
+        sans-serif;
+      font-variant-numeric: tabular-nums;
+    }
+    header,
+    .row,
+    nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    header {
+      padding: 18px 0;
+      border-bottom: 1px solid var(--line);
+      font-size: 20px;
+      letter-spacing: -0.7px;
+    }
+    header span,
+    small {
+      font-size: 14px;
+      color: var(--muted);
+      letter-spacing: normal;
+    }
+    h1 {
+      font-size: 25px;
+      line-height: 1.2;
+      letter-spacing: -0.8px;
+      margin: 20px 0 7px;
+    }
+    p {
+      margin: 8px 0;
+    }
+    h2 {
+      font-size: 17px;
+      margin: 0 0 8px;
+      letter-spacing: -0.3px;
+    }
+    nav {
+      gap: 4px;
+      justify-content: start;
+    }
+    button,
+    select {
+      font: inherit;
+      color: inherit;
+      cursor: pointer;
+      background: #eff4fa;
+      border-radius: 7px;
+      min-height: 36px;
+      font-size: 14px;
+      padding: 6px 11px;
+      border: 1px solid transparent;
+    }
+    select {
+      background: white;
+      border-color: var(--line);
+    }
+    button:hover,
+    select:hover {
+      border-color: var(--blue);
+    }
+    button[aria-pressed="true"] {
+      background: var(--blue);
+      color: white;
+    }
+    button:focus-visible,
+    select:focus-visible {
+      outline: 2px solid var(--blue);
+      outline-offset: 3px;
+    }
+    #tasks {
+      display: grid;
+      grid-template-columns: repeat(8, 1fr);
+      margin: 17px 0 8px;
+      gap: 6px;
+    }
+    #tasks button {
+      background: white;
+      border-color: var(--line);
+      text-align: left;
+      line-height: 1.85;
+      font-weight: 600;
+      min-width: 0;
+      padding: 7px 10px;
+    }
+    #tasks button[aria-pressed="true"] {
+      color: var(--ink);
+      background: #e5edfe;
+      border-color: var(--blue);
+    }
+    #tasks button:hover {
+      border-color: var(--blue);
+    }
+    #tasks small {
+      display: block;
+      font-weight: 500;
+      white-space: nowrap;
+      font-size: 12px;
+    }
+    #tasks i {
+      display: inline-block;
+      margin: 0 6px 0 0;
+      font-style: normal;
+      font-size: 14px;
+      font-weight: 700;
+    }
+    .ok {
+      color: var(--green);
+    }
+    .different {
+      color: var(--difference);
+    }
+    #summary {
+      padding-top: 16px;
+      margin-top: 16px;
+      border-top: 1px solid var(--line);
+    }
+    main {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) clamp(332px, 28vw, 420px);
+      gap: clamp(15px, 2.4vw, 36px);
+      margin: 16px 0 30px;
+    }
+    #view {
+      min-width: 0;
+    }
+    .picture {
+      overflow: auto;
+      max-height: 80vh;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      margin-top: 10px;
+      background: #eff4fa;
+    }
+    img {
+      display: block;
+      max-width: 100%;
+      margin: auto;
+    }
+    img.actual {
+      max-width: none;
+    }
+    section {
+      margin-top: 16px;
+      padding-top: 14px;
+      border-top: 1px solid var(--line);
+    }
+    table {
+      font-size: 14px;
+      border-collapse: collapse;
+      width: 100%;
+      text-align: right;
+    }
+    td,
+    th {
+      padding: 7px 3px;
+      border-bottom: 1px solid #e6ecf4;
+    }
+    th:first-child,
+    td:first-child {
+      text-align: left;
+    }
+    th {
+      font-size: 13px;
+      font-weight: 550;
+      color: var(--muted);
+    }
+    td.different {
+      font-weight: 600;
+      background: #fff6e6;
+    }
+    aside p {
+      font-size: 14px;
+      overflow-wrap: anywhere;
+    }
+    .case {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      margin: 0 0 16px;
+      font-size: 20px;
+    }
+    #setup {
+      font-weight: 550;
+      font-size: 13px;
+      border-radius: 6px;
+      padding: 2px 7px;
+      background: #eff4fa;
+    }
+    .result {
+      display: grid;
+      gap: 3px;
+    }
+    #verdict {
+      margin: 0;
+      font-weight: 650;
+      font-size: 16px;
+    }
+    aside {
+      min-width: 0;
+    }
+    @media (max-width: 970px) {
+      main {
+        grid-template-columns: 1fr;
+      }
+      #tasks {
+        grid-template-columns: repeat(4, 1fr);
+      }
+    }
+    @media (max-width: 550px) {
+      #tasks {
+        gap: 4px;
+      }
+      #tasks button {
+        font-size: 13px;
+        padding: 6px;
+      }
+      h1 {
+        font-size: 22px;
+      }
+      #tasks small {
+        font-size: 11px;
+      }
+      button,
+      select {
+        font-size: 13px;
+        padding: 5px 8px;
+      }
+      #tasks i {
+        margin-right: 4px;
+      }
+    }
+  </style>
+  <body>
+    <header><strong>Perfectly Aligned</strong><span>CSS reference matching</span></header>
+    <h1 id="heading"></h1>
+    <p>
+      These scores measure pixel matches at desktop, phone and an unseen tablet width. A different layout can
+      still communicate the same grouping. Pages that already matched had to keep their CSS.
+    </p>
+    <nav id="tasks" aria-label="Task"></nav>
+    <small id="legend"></small>
+    <div class="row" id="summary">
+      <nav id="setups" aria-label="Setup"></nav>
+      <select id="width" aria-label="Capture width">
+        <option>Desktop · 1140 px</option>
+        <option>Phone · 390 px at 2×</option>
+        <option>Tablet · 824 px · unseen</option>
+      </select>
+    </div>
+    <main>
+      <div id="view">
+        <div class="row">
+          <nav id="layers" aria-label="Screenshot"></nav>
+          <button id="zoom" aria-pressed="false">Actual size</button>
+        </div>
+        <div class="picture"><img id="image" alt="" /></div>
+      </div>
+      <aside aria-live="polite">
+        <h2 class="case"><span id="name"></span><small id="setup"></small></h2>
+        <div class="result">
+          <p id="verdict"></p>
+          <small id="details"></small>
+        </div>
+        <section>
+          <h2>CSS values in pixels</h2>
+          <table>
+            <thead>
+              <tr>
+                <th>Property</th>
+                <th>Start</th>
+                <th>Final</th>
+                <th>Target</th>
+              </tr>
+            </thead>
+            <tbody id="props"></tbody>
+          </table>
+          <p id="clean"></p>
+        </section>
+        <section>
+          <h2>Different pixels</h2>
+          <table>
+            <tbody id="pixels"></tbody>
+          </table>
+        </section>
+        <section>
+          <h2>Agent observations</h2>
+          <small id="usage"></small>
+          <p id="notes"></p>
+          <p id="feedback"></p>
+        </section>
+      </aside>
+    </main>
+    <script type="application/json" id="data">
+      /*DATA*/
+    </script>
+    <script>
+      const $ = id => document.getElementById(id);
+      const { model, arms, tasks, images } = JSON.parse($("data").textContent);
+      const names = { plain: "Tools", v4: "v4", v0: "v0", v5: "Preview" };
+      const title = t => t.id[0].toUpperCase() + t.id.slice(1);
+      let task = tasks.find(t => t.answers.some(a => !a.exact)) || tasks[0],
+        method = 0,
+        layer = "final";
+      function add(parent, type, text, cls = "") {
+        const el = document.createElement(type);
+        el.textContent = text;
+        el.className = cls;
+        parent.append(el);
+        return el;
+      }
+      function makeButton(group, key, label, fn) {
+        const b = add($(group), "button", label);
+        b.dataset.key = key;
+        b.onclick = () => {
+          fn();
+          draw();
+        };
+        return b;
+      }
+      $("heading").textContent = model + " on eight working layouts";
+      $("legend").textContent =
+        "Exact on all three widths, in order from left to right · " + arms.map(k => names[k]).join(" / ");
+      for (const t of tasks) {
+        const b = makeButton("tasks", t.id, title(t), () => (task = t));
+        const row = add(b, "small", "");
+        for (const [i, a] of t.answers.entries()) {
+          const icon = add(row, "i", a.exact ? "✓" : "≠", a.exact ? "ok" : "different");
+          icon.setAttribute("aria-label", names[arms[i]] + (a.exact ? " matched" : " differed"));
+        }
+      }
+      arms.forEach((k, i) =>
+        makeButton("setups", k, names[k] + " · " + tasks.filter(t => t.answers[i].exact).length + "/8", () => {
+          method = i;
+          layer = "final";
+        }),
+      );
+      for (const [k, v] of Object.entries({ before: "Before", final: "Agent result", reference: "Reference" }))
+        makeButton("layers", k, v, () => (layer = k));
+      $("zoom").onclick = () => $("zoom").setAttribute("aria-pressed", $("image").classList.toggle("actual"));
+      $("width").onchange = draw;
+      function describe(a) {
+        if (!a.valid) return a.reason;
+        if (a.exact)
+          return a.clean ? "All 11 CSS values were left alone." : "Every rendered pixel matches the reference.";
+        if (!a.frames.some(f => f.pixels)) return "The pixels match, but the original CSS was changed.";
+        if (a.wrong.length > 2) return a.wrong.length + " CSS values differ from the reference.";
+        return a.wrong
+          .map(k => {
+            const name = k === "stack" ? "Field spacing" : k[0].toUpperCase() + k.slice(1).replaceAll("-", " ");
+            const delta = Number((a.actual[k] - task.target[k]).toFixed(3));
+            return name + " is " + Math.abs(delta) + " px " + (delta < 0 ? "smaller." : "larger.");
+          })
+          .join(" ");
+      }
+      function draw() {
+        const a = task.answers[method],
+          i = $("width").selectedIndex;
+        for (const [group, key] of Object.entries({ tasks: task.id, setups: arms[method], layers: layer }))
+          for (const b of $(group).children) b.setAttribute("aria-pressed", b.dataset.key === key);
+        const file = (layer === "final" ? a.final : task[layer])[i];
+        $("image").alt = title(task) + " " + layer;
+        if (file) $("image").src = images[file];
+        else $("image").removeAttribute("src");
+        $("name").textContent = title(task);
+        $("setup").textContent = a.arm === "plain" ? "Tools only" : names[a.arm] + " available";
+        const matched = a.frames?.filter(f => !f.pixels).length;
+        $("verdict").textContent = !a.valid
+          ? "Invalid submission"
+          : a.exact
+            ? "All three widths match"
+            : matched === 0
+              ? "All three widths differ"
+              : matched + " of 3 widths match";
+        $("verdict").className = a.exact ? "ok" : "different";
+        $("details").textContent = describe(a);
+        $("usage").textContent = a.arm === "plain" ? "" : a.reports.length + " saved measurement pairs";
+        $("props").replaceChildren();
+        for (const k of Object.keys(task.initial)) {
+          if (task.initial[k] === task.target[k] && task.initial[k] === a.actual?.[k]) continue;
+          const row = add($("props"), "tr", "");
+          add(row, "td", k);
+          add(row, "td", task.initial[k]);
+          add(row, "td", a.actual?.[k] ?? "?", a.actual?.[k] === task.target[k] ? "ok" : "different");
+          add(row, "td", task.target[k]);
+        }
+        $("clean").textContent = $("props").children.length
+          ? ""
+          : "All 11 properties were already correct and stayed unchanged.";
+        $("pixels").replaceChildren();
+        for (const [j, f] of (a.frames || []).entries()) {
+          const row = add($("pixels"), "tr", "");
+          add(row, "td", ["Desktop", "Phone", "Tablet"][j]);
+          add(row, "td", f.pixels.toLocaleString("en-US"), f.pixels ? "different" : "ok");
+        }
+        $("notes").textContent = a.evidence || a.reason || "No observations supplied.";
+        $("feedback").textContent = a.feedback;
+      }
+      draw();
+    </script>
+  </body>
+</html>

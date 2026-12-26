@@ -1,0 +1,4 @@
+interface:
+  display_name: "Perfectly Aligned"
+  short_description: "Check that UI spacing and alignment make relationships clear"
+  default_prompt: "Use $perfectly-aligned to identify what belongs together, measure the confusing relationships and verify any changes while preserving intentional differences."
